@@ -1,3 +1,5 @@
+<p align="center"><img src=".github/banner.png" alt="EM4Mac – Emergency 4 Deluxe nativ auf dem Mac" width="100%"></p>
+
 # EM4Mac
 
 **Emergency 4 nativ auf dem Mac.** EM4Mac lässt EMERGENCY 4 Deluxe auf Apple-Silicon-Macs laufen, ohne Emulator, ohne Wine
