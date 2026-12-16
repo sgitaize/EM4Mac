@@ -1,0 +1,25 @@
+# Spiel- und Mod-Dateien gehören nie ins Repo
+*.exe
+*.dll
+*.e4m
+*.e4p
+*.e4mod
+game/
+Data/
+Mods/
+# … aber nicht unsere Prüfsummen-Liste (auf dem Mac trifft „Data/“ wegen Groß-/Kleinschreibung auch tools/data/)
+!tools/data/
+# vendor (pcrecomp wird geholt und gepatcht), Build-Ausgaben, gelifteter Code
+vendor/
+build/
+.venv/
+__pycache__/
+analysis/out/
+analysis/ghidra*/
+web/probe/*.js
+!web/probe/pre.js
+!web/probe/runner.js
+web/probe/*.wasm
+tools/bench/specs/*.xml
+tools/bench/rt_syms.txt
+.DS_Store

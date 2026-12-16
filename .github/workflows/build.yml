@@ -1,0 +1,181 @@
+# EM4Mac – Prüfungen und Build-Kit (ohne Spiel). Wird von tools/export_public.sh nach .github/workflows/build.yml kopiert.
+#   checks: Export-Prüfungen (tools/check_export.sh: keine Spieldateien, Bundle-IDs, Pflichtdateien) + gitleaks (Ordner + Verlauf)
+#   kit:    tools/ci_kit.sh auf macOS arm64 – Kit, Kit-Update-Zip, unsigniertes Installer-Paket als Artefakt
+#   sign / notarize: nur vorbereitet. Laufen ausschließlich per Hand (workflow_dispatch mit sign=true) in der Umgebung
+#           „release“ und brauchen diese Secrets (noch nicht angelegt):
+#             MACOS_DEVID_APP_P12_BASE64, MACOS_DEVID_INSTALLER_P12_BASE64, MACOS_CERT_PASSWORD, MACOS_KEYCHAIN_PASSWORD,
+#             APPLE_ID, APPLE_TEAM_ID, APPLE_APP_PASSWORD
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['docs/**', '**/*.md']
+  pull_request:
+    paths-ignore: ['docs/**', '**/*.md']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version X.Y.Z für Kit/Installer'
+        required: false
+        default: '1.0.0'
+      sign:
+        description: 'Signieren + Notarisieren (Secrets und Umgebung „release“ nötig)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GITLEAKS_VERSION: 8.30.1
+  XCODE_VERSION: '26.6'   # macos-26: Swift-Teile lokal gegen SDK 26.5 geprüft (docs/CI.md)
+  GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  # linux_x64
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: gitleaks holen (feste Version, sha256 geprüft)
+        run: |
+          f=gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/$f" "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$f"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/$f" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/$f" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" version
+      - name: Export-Prüfungen
+        run: GITLEAKS="$RUNNER_TEMP/gitleaks" sh tools/check_export.sh .
+      - name: gitleaks über den Verlauf
+        run: '"$RUNNER_TEMP/gitleaks" git --no-banner --redact .'
+
+  kit:
+    needs: checks
+    runs-on: macos-26   # Apple Silicon
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Xcode festlegen (SDK wie lokal geprüft; Standard-Xcode der Images wechselt)
+        run: |
+          x=/Applications/Xcode_${XCODE_VERSION}.app
+          [ -d "$x" ] || { echo "Xcode $XCODE_VERSION fehlt auf dem Runner:"; ls -d /Applications/Xcode*; exit 1; }
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version; swiftc --version 2>&1 | head -1; xcrun --show-sdk-version
+      - name: Bauwerkzeuge (cmake, ninja per pip; pkg-config) nach DEPS_TOOLS
+        run: |
+          t="$RUNNER_TEMP/deps-tools"
+          python3.12 -m venv "$RUNNER_TEMP/tools-venv"
+          "$RUNNER_TEMP/tools-venv/bin/pip" install -q --disable-pip-version-check cmake ninja
+          mkdir -p "$t"
+          ln -sf "$RUNNER_TEMP/tools-venv/bin/cmake" "$RUNNER_TEMP/tools-venv/bin/ninja" "$t/"
+          command -v pkg-config >/dev/null || brew install --quiet pkgconf
+          ln -sf "$(command -v pkg-config)" "$t/pkg-config"
+          echo "DEPS_TOOLS=$t" >> "$GITHUB_ENV"
+          "$t/cmake" --version | head -1; "$t/ninja" --version; "$t/pkg-config" --version
+      - name: Quellen der Bibliotheken zwischenspeichern
+        uses: actions/cache@v6
+        with:
+          path: build/deps/src
+          key: deps-src-${{ hashFiles('tools/build_deps.sh') }}
+      - name: Kit, Kit-Update, Installer (tools/ci_kit.sh)
+        env:
+          VERSION: ${{ inputs.version || '1.0.0' }}
+          PYTHON: python3.12
+        run: |
+          echo "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "Version muss X.Y.Z sein: $VERSION"; exit 1; }
+          tools/ci_kit.sh --version "$VERSION"
+      - name: Kit-Inhalt prüfen (nichts aus dem Spiel)
+        run: |
+          if find build/kit \( -iname '*.exe' -o -iname '*.dll' -o -name 'recomp_[0-9]*.c' -o -name 'recomp_funcs.h' \) | grep .; then exit 1; fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: em4mac-${{ github.sha }}
+          path: build/release/
+          retention-days: 14
+          if-no-files-found: error
+
+  # ---- nur vorbereitet: Developer-ID-Signatur und Notarisierung (Autopilot 7.3 liefert das Signier-Skript) ----
+  sign:
+    needs: kit
+    if: github.event_name == 'workflow_dispatch' && inputs.sign
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: em4mac-${{ github.sha }}
+          path: build/release
+      - name: Secrets vorhanden?
+        env:
+          P12_APP: ${{ secrets.MACOS_DEVID_APP_P12_BASE64 }}
+          P12_INST: ${{ secrets.MACOS_DEVID_INSTALLER_P12_BASE64 }}
+          P12_PW: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KC_PW: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          for v in P12_APP P12_INST P12_PW KC_PW; do eval "[ -n \"\${$v}\" ]" || { echo "Secret für $v fehlt"; exit 1; }; done
+      - name: Zertifikate in einen Wegwerf-Schlüsselbund
+        env:
+          P12_APP: ${{ secrets.MACOS_DEVID_APP_P12_BASE64 }}
+          P12_INST: ${{ secrets.MACOS_DEVID_INSTALLER_P12_BASE64 }}
+          P12_PW: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KC_PW: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          security create-keychain -p "$KC_PW" "$kc"
+          security set-keychain-settings -lut 3600 "$kc"
+          security unlock-keychain -p "$KC_PW" "$kc"
+          echo "$P12_APP"  | base64 -D > "$RUNNER_TEMP/app.p12"
+          echo "$P12_INST" | base64 -D > "$RUNNER_TEMP/inst.p12"
+          security import "$RUNNER_TEMP/app.p12"  -k "$kc" -P "$P12_PW" -T /usr/bin/codesign
+          security import "$RUNNER_TEMP/inst.p12" -k "$kc" -P "$P12_PW" -T /usr/bin/productsign
+          rm -f "$RUNNER_TEMP/app.p12" "$RUNNER_TEMP/inst.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KC_PW" "$kc" >/dev/null
+          old=(); while IFS= read -r l; do l=${l#*\"}; old+=("${l%\"}"); done < <(security list-keychains -d user)
+          security list-keychains -d user -s "$kc" "${old[@]}"
+          security find-identity -v -p codesigning "$kc"
+      - name: Signieren (Hardened Runtime, Zeitstempel; Developer ID aus dem Wegwerf-Schlüsselbund)
+        run: tools/sign_release.sh --keychain "$RUNNER_TEMP/signing.keychain-db" build/release
+      - uses: actions/upload-artifact@v7
+        with:
+          name: em4mac-signed-${{ github.sha }}
+          path: build/release/
+          retention-days: 14
+
+  notarize:
+    needs: sign
+    if: github.event_name == 'workflow_dispatch' && inputs.sign
+    runs-on: macos-26
+    environment: release
+    timeout-minutes: 60
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: em4mac-signed-${{ github.sha }}
+          path: build/release
+      - name: Notarisieren + Ticket anheften
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+        run: |
+          pkg=build/release/EM4Mac-Installer.pkg
+          xcrun notarytool submit "$pkg" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple "$pkg"
+          spctl -a -vv -t install "$pkg"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: em4mac-notarized-${{ github.sha }}
+          path: build/release/
+          retention-days: 30

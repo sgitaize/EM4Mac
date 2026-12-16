@@ -1,0 +1,2 @@
+# Em4.exe der Steam-Version (SteamStub, 2010) – wird erkannt und erklärt, nicht unterstützt
+dc33176d003e6d88106504eb28c82ec2f3928295399ae8f55b6eee9d81b9a879 Em4.exe

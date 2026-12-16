@@ -1,0 +1,6 @@
+# sha256  Datei – Emergency 4 Deluxe 1.3f (Em4.exe 2007), DLLs wie Steam
+58be708110c4ff07f59833a040726e4a9f6cb2b804f8e14040b06cde1893b536 Em4.exe
+8094af5ee310714caebccaeee7769ffb08048503ba478b879edfef5f1a24fefe msvcr71.dll
+df96156f6a548fd6fe5672918de5ae4509d3c810a57bffd2a91de45a3ed5b23b msvcp71.dll
+d701eddb65881f3f6d021d23ebbe9227a51d9a13162eb641908ba95dd9829bce vBase71.dll
+9fa6d6735228a672fd3633bf3de495adaded72709fb16ebc53f274af968bfd43 vision71.dll

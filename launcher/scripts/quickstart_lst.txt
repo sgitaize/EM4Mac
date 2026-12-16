@@ -1,0 +1,54 @@
+# Schnellstart: BFEMP-Videos ueberspringen -> Singleplayer -> Bieberfelde -> Endlosspiel -> Karte laden
+# -> Fahrzeug "Singleplayer LST" kaufen -> Kontrolle an den Spieler (kein quit).
+# Koordinaten gelten im Raster 1512x982 und werden auf die echte Aufloesung umgerechnet (Anker siehe docs/LAUNCHER.md).
+lockinput on
+base 1512 982
+mark start
+# Startvideos: Esc im Takt, bis die erste "Loading gamma ramp" im Log steht (danach laedt das Spiel das Mod-Menue)
+keyuntil 01 1500 Loading gamma ramp 900000
+# Mod-Menue steht, wenn die zweite "Loading gamma ramp" im Log steht
+waitlog Loading gamma ramp 600000
+mark menu
+wait 3000
+move 500 430
+wait 400
+click
+wait 2500
+move 665 255
+wait 400
+click
+wait 2000
+move 488 656
+wait 400
+click
+wait 3000
+move 488 656
+wait 400
+click
+mark endless_clicked
+# Kartenladen + BFEMP-Startskript: Ende = "STARTSCRIPT: Status 6 abgeschlossen"
+waitlog STARTSCRIPT: Status 6 abgeschlossen 900000
+mark map_loaded
+wait 8000
+wait 1000
+# Feuerwehr-Leiste unten links (Fahrzeugsymbol) -> Eintrag "Singleplayer LST" oeffnet das Fahrzeug-Fenster;
+# Kaufen-Knopf (kostet 0,-) -> Dialog -> "Kaufen". Keine Logzeile fuer das Ende der LST-Initialisierung: feste Wartezeit.
+move 110 815
+wait 600
+click
+wait 1500
+move 100 55
+wait 600
+click
+wait 3000
+move 310 520
+wait 600
+click
+wait 1500
+move 585 635
+wait 600
+click
+mark lst_clicked
+wait 45000
+mark lst_done
+lockinput off

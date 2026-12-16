@@ -1,0 +1,17 @@
+# Multiplayer: BFEMP-Videos ueberspringen -> Mod-Hauptmenue -> Multiplayer-Menue, dann Kontrolle an den Spieler (kein quit).
+# Koordinaten im Raster 1512x982, umgerechnet auf die echte Aufloesung (die UI skaliert proportional, Anker scale).
+lockinput on
+base 1512 982
+mark start
+# Startvideos: Esc im Takt, bis die erste "Loading gamma ramp" im Log steht
+keyuntil 01 1500 Loading gamma ramp 900000
+# Mod-Menue steht, wenn die zweite "Loading gamma ramp" im Log steht
+waitlog Loading gamma ramp 600000
+mark menu
+wait 3000
+move 500 513
+wait 400
+click
+wait 3000
+mark mp_menu
+lockinput off

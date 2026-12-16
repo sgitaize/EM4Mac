@@ -1,0 +1,22 @@
+[
+ {
+  "address": 271873029,
+  "address_hex": "0x10347405",
+  "note": "jump-table target"
+ },
+ {
+  "address": 271873143,
+  "address_hex": "0x10347477",
+  "note": "jump-table target"
+ },
+ {
+  "address": 271873395,
+  "address_hex": "0x10347573",
+  "note": "jump-table target"
+ },
+ {
+  "address": 271873426,
+  "address_hex": "0x10347592",
+  "note": "jump-table target"
+ }
+]

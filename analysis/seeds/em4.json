@@ -1,0 +1,297 @@
+[
+ {
+  "address": 5221603,
+  "address_hex": "0x004FACE3",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5221686,
+  "address_hex": "0x004FAD36",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5221757,
+  "address_hex": "0x004FAD7D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5221837,
+  "address_hex": "0x004FADCD",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5231492,
+  "address_hex": "0x004FD384",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5231574,
+  "address_hex": "0x004FD3D6",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5231645,
+  "address_hex": "0x004FD41D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5231725,
+  "address_hex": "0x004FD46D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5608731,
+  "address_hex": "0x0055951B",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5608747,
+  "address_hex": "0x0055952B",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5608763,
+  "address_hex": "0x0055953B",
+  "note": "jump-table target"
+ },
+ {
+  "address": 5608779,
+  "address_hex": "0x0055954B",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413331,
+  "address_hex": "0x0061DC13",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413376,
+  "address_hex": "0x0061DC40",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413421,
+  "address_hex": "0x0061DC6D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413466,
+  "address_hex": "0x0061DC9A",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413511,
+  "address_hex": "0x0061DCC7",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413549,
+  "address_hex": "0x0061DCED",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413587,
+  "address_hex": "0x0061DD13",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6413628,
+  "address_hex": "0x0061DD3C",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6770640,
+  "address_hex": "0x00674FD0",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6770672,
+  "address_hex": "0x00674FF0",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6770711,
+  "address_hex": "0x00675017",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6803244,
+  "address_hex": "0x0067CF2C",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6963448,
+  "address_hex": "0x006A40F8",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6964678,
+  "address_hex": "0x006A45C6",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6964922,
+  "address_hex": "0x006A46BA",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6965843,
+  "address_hex": "0x006A4A53",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6966518,
+  "address_hex": "0x006A4CF6",
+  "note": "jump-table target"
+ },
+ {
+  "address": 6966582,
+  "address_hex": "0x006A4D36",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950383,
+  "address_hex": "0x0079502F",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950427,
+  "address_hex": "0x0079505B",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950451,
+  "address_hex": "0x00795073",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950504,
+  "address_hex": "0x007950A8",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950529,
+  "address_hex": "0x007950C1",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950569,
+  "address_hex": "0x007950E9",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950581,
+  "address_hex": "0x007950F5",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950623,
+  "address_hex": "0x0079511F",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950646,
+  "address_hex": "0x00795136",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950669,
+  "address_hex": "0x0079514D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950694,
+  "address_hex": "0x00795166",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950727,
+  "address_hex": "0x00795187",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950750,
+  "address_hex": "0x0079519E",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950773,
+  "address_hex": "0x007951B5",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950793,
+  "address_hex": "0x007951C9",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950818,
+  "address_hex": "0x007951E2",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950832,
+  "address_hex": "0x007951F0",
+  "note": "jump-table target"
+ },
+ {
+  "address": 7950877,
+  "address_hex": "0x0079521D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320177,
+  "address_hex": "0x007EF4B1",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320211,
+  "address_hex": "0x007EF4D3",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320365,
+  "address_hex": "0x007EF56D",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320429,
+  "address_hex": "0x007EF5AD",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320463,
+  "address_hex": "0x007EF5CF",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320743,
+  "address_hex": "0x007EF6E7",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8320999,
+  "address_hex": "0x007EF7E7",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8321033,
+  "address_hex": "0x007EF809",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8321124,
+  "address_hex": "0x007EF864",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8321192,
+  "address_hex": "0x007EF8A8",
+  "note": "jump-table target"
+ },
+ {
+  "address": 8321298,
+  "address_hex": "0x007EF912",
+  "note": "jump-table target"
+ }
+]

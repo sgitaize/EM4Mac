@@ -1,0 +1,10 @@
+#!/bin/sh
+# ./em4 - Emergency 4 starten (Lift + win32hle). Umgebung:
+#   EM4_GAME     Spielordner (Standard ~/Games/Emergency4)
+#   EM4_USER     Benutzerordner (Standard ~/Library/Application Support/em4-recomp)
+#   EM4_MOD      Modifikation (Standard: Grundspiel; z. B. EM4_MOD=BFEMP)
+#   EM4_WINDOW=1 im Fenster statt Vollbild (Alt+Enter schaltet um)
+#   EM4_BIN      Binary (Standard build/em4; build/em4-fast = Stand mit Lade-Optimierungen)
+# Weitere Argumente gehen an Em4.exe (z. B. ./em4 -game -mod BFEMP).
+export EM4_MOD="${EM4_MOD-}"
+cd "$(dirname "$0")" && exec "${EM4_BIN:-build/em4}" "$@"

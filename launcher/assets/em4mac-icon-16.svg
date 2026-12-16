@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- EM4Mac App-Symbol, Fassung für 16 px (ganze Pixel). Master: em4mac-icon.svg -->
+  <defs>
+    <linearGradient id="bgRed" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#C02A2F"/><stop offset="1" stop-color="#7A1418"/>
+    </linearGradient>
+  </defs>
+  <rect x="1" y="1" width="14" height="14" rx="3.2" fill="url(#bgRed)"/>
+  <rect x="6" y="2" width="4" height="1" fill="#24262A"/>
+  <rect x="2" y="3" width="12" height="11" rx="2" fill="#3A3D42"/>
+  <rect x="4" y="5" width="8" height="4" fill="#FFB534"/>
+  <rect x="5" y="6" width="5" height="1" fill="#3A1F00"/>
+  <rect x="5" y="7.5" width="3" height="0.75" fill="#3A1F00" opacity="0.6"/>
+  <rect x="4" y="11" width="2" height="1" fill="#16181B"/>
+  <rect x="7" y="11" width="2" height="1" fill="#16181B"/>
+  <rect x="10" y="11" width="2" height="1" fill="#16181B"/>
+  <rect x="12" y="4" width="1" height="1" fill="#FF3B30"/>
+</svg>

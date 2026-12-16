@@ -1,0 +1,31 @@
+# Direktstart (Launcher "Singleplayer starten"): FUBMP-Endlosspiel Fuchsburg laden, ohne dass der Spieler das
+# Menue sieht. Von der ersten Zeile bis zur fertigen Karte liegt der Ladebildschirm (cover) ueber allem, was das
+# Spiel zeigt; Maus/Tastatur des Spielers sind so lange gesperrt. Ende = "STARTSCRIPT: Status 6 abgeschlossen",
+# danach hat der Spieler die Kontrolle (kein Fahrzeugkauf, kein quit).
+# Start der Karte ueber den Konsolenbefehl "freeplay" (Em4.exe 0x618900 -> 0x633980(0 = Endlosspiel,
+# mod:Maps/freeplay.e4m) - derselbe Aufruf wie Menue Singleplayer > Karte > Endlosspiel), keine Klicks.
+# Zeitueberschreitung irgendwo: Abbruch (onfail abort) -> Ladebildschirm weg, Eingabe frei, das Menue bleibt stehen.
+cover on Fuchsburg | Singleplayer
+lockinput on
+onfail abort
+mark start
+# Startvideos: Esc im Takt, bis die erste "Loading gamma ramp" im Log steht (danach laedt das Spiel das Mod-Menue)
+keyuntil 01 1500 Loading gamma ramp 900000
+# Mod-Menue steht, wenn die zweite "Loading gamma ramp" im Log steht
+waitlog Loading gamma ramp 600000
+mark menu
+wait 1500
+# Endlosspiel starten; kommt nach 60 s kein Ereignis-Parameter ins Log, noch einmal (insgesamt 3 Versuche)
+try 3 60000 Loading parameters for event
+# Kartenwahl wie Menue (Fuchsburg-Mod-Karte) (Em4 [0xB89704] = 1: freeplay.e4m mit fp_params_endless.xml/freeplaybase.xml;
+# ohne die Wahl nimmt das Spiel die *_d.xml-Dateien = andere Einsaetze/Fahrzeuge, die Launcher-Einsatzregler griffen nicht)
+peek8 B89704
+poke8 B89704 1
+console freeplay
+end
+mark freeplay
+# Kartenladen + Mod-Startskript
+waitlog STARTSCRIPT: Status 6 abgeschlossen 900000
+mark map_loaded
+cover off
+lockinput off

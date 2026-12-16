@@ -1,0 +1,6 @@
+-DRECOMP_MEM_BASE=0x100000000000ull
+-I../vendor/pcrecomp/runtime/recomp32
+-I../vendor/pcrecomp/runtime/win32hle
+-I/opt/homebrew/include
+-I/opt/homebrew/include/SDL2
+-D_THREAD_SAFE

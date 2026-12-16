@@ -1,0 +1,8 @@
+#!/bin/sh
+# Öffnet die Setup-App für den angemeldeten Benutzer. Fehler sind unkritisch.
+APP="/Applications/EM4Mac Setup.app"
+U=$(stat -f %u /dev/console 2>/dev/null)
+if [ -n "$U" ] && [ "$U" != 0 ]; then
+    launchctl asuser "$U" /usr/bin/open -a "$APP" >/dev/null 2>&1 || true
+fi
+exit 0

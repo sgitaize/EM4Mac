@@ -1,0 +1,58 @@
+EM4Mac – Emergency 4 nativ auf dem Mac (Installer)
+====================================================
+
+Was das ist
+  Das Paket EM4Mac-Installer.pkg enthält kein Spiel und keinen Spielcode. Es installiert
+  nur das Programm "EM4Mac Setup". Dieses baut auf Ihrem Mac aus Ihrer eigenen Kopie von
+  Emergency 4 Deluxe (Version 1.3f) die native App "EM4Mac" für Apple Silicon. Mods sind
+  optional und werden im Launcher installiert und gewählt (siehe unten).
+  Die gebaute App ist nur für den eigenen Gebrauch und darf nicht weitergegeben werden.
+
+Voraussetzungen
+  - Mac mit Apple Silicon (M1 oder neuer), macOS 14 oder neuer
+  - mindestens 8 GB RAM (16 GB empfohlen; das Bauen braucht bis zu 7 GB)
+  - mindestens 5 GB freier Speicher
+  - Xcode Command Line Tools (das Setup installiert sie auf Wunsch: "xcode-select --install")
+  - Emergency 4 Deluxe 1.3f mit Em4.exe von 2007. Die Em4.exe der Steam-Version (2010,
+    Kopierschutz) wird nicht unterstützt.
+
+Ablauf
+  1. EM4Mac-Installer.pkg öffnen und durchklicken (installiert "EM4Mac Setup" nach
+     /Programme; das Setup startet danach von selbst).
+  2. Im Setup: Willkommen, Spielordner wählen (die Dateien werden per SHA256 geprüft),
+     Voraussetzungen, Ziel (/Applications oder ~/Applications), Bauen.
+  3. Das Bauen dauert etwa 10 bis 40 Minuten. Der Mac bleibt dabei wach. Abbrechen ist jederzeit
+     möglich.
+  4. Am Ende "Spiel starten": Es entsteht "EM4Mac.app".
+
+Gatekeeper (unsigniertes Paket)
+  Das .pkg ist bewusst nicht von Apple notarisiert. Beim ersten Doppelklick meldet macOS,
+  es könne das Paket nicht überprüfen. Dann:
+  1. Im Dialog "Fertig" klicken (nicht "In den Papierkorb legen").
+  2. Systemeinstellungen > Datenschutz & Sicherheit öffnen, ganz nach unten scrollen.
+  3. Bei der Meldung zu "EM4Mac-Installer.pkg" auf "Dennoch öffnen" klicken und bestätigen.
+  Die gebaute App "EM4Mac" entsteht auf Ihrem Mac und startet ohne diese Rückfrage. Für
+  Mehrspieler fragt macOS beim ersten Start nach dem Zugriff auf das lokale Netzwerk: bitte
+  erlauben.
+
+Mods
+  Optional. Im Launcher unter "Mods": Mods aus dem Katalog von EmergencyX (emergencyx.de)
+  installieren oder eine selbst geladene Mod (Zip/Ordner) hinzufügen. Der Spielordner wird
+  dabei nie verändert.
+
+Wohin Daten und Logs gehen
+  Spielstände und Einstellungen:  ~/Library/Application Support/em4-recomp
+  Logs (Setup und Bau):           ~/Library/Logs/em4-recomp  (setup.log)
+  Temporärer Bau-Ordner:          ~/Library/Caches/em4-recomp (wird nach dem Bau gelöscht)
+
+Hinweise
+  Kein Bezug zu Hersteller oder Rechteinhabern von Emergency 4 oder zu den Mod-Teams.
+  Alle Marken gehören ihren Inhabern. Lizenzen der Bibliotheken: pcrecomp (MIT), SDL (zlib),
+  ffmpeg (LGPL 2.1), FreeType (FTL).
+
+Für Entwickler
+  make installer            (oder tools/make_installer.sh [--skip-kit] [--kit <ordner>])
+  Test ohne Bundle:         EM4_SETUP_KIT=<kit-ordner> installer/setup-Binary
+
+Kontakt
+  kontakt@simongutjahr.de · https://github.com/sgitaize/EM4Mac/issues
