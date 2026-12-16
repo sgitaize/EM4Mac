@@ -15,7 +15,9 @@ Voraussetzungen
   - Xcode Command Line Tools (das Setup installiert sie auf Wunsch: "xcode-select --install")
   - Emergency 4 Deluxe 1.3f mit Em4.exe von 2007 (z. B. DVD-Ausgabe; geprüft wird der
     Programmcode, ein gesetztes 4-GB-Flag stört nicht). Die Em4.exe der Steam-Version
-    (2010, Kopierschutz) wird nicht unterstützt.
+    (2010, Kopierschutz) allein reicht nicht: Das Setup erkennt sie und bietet eine Anleitung
+    für den EM4 Memory Patcher (fremdes Werkzeug, eigene Verantwortung) oder die Übernahme
+    einer selbst bereitgestellten Em4.exe 1.3f an (die alte wird als Em4-backup.exe gesichert).
 
 Ablauf
   1. EM4Mac-Installer.pkg öffnen und durchklicken (installiert "EM4Mac Setup" nach

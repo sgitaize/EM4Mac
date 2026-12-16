@@ -138,10 +138,10 @@ struct WelcomeView: View {
         VStack(alignment: .leading, spacing: 0) {
             Heading("Willkommen", "Aus Ihrer eigenen Kopie von Emergency 4 Deluxe wird auf diesem Mac eine native App gebaut, die ohne Windows-Emulation läuft.")
             VStack(alignment: .leading, spacing: 11) {
-                Bullet(icon: "opticaldisc", color: Style.accent, text: "Benötigt wird Ihre eigene Kopie von Emergency 4 Deluxe in der Version 1.3f.")
-                Bullet(icon: "puzzlepiece.extension", color: Style.accent, text: "Mods sind optional: Sie legen sie selbst in den Spielordner (Mods/) und wählen sie später im Launcher.")
+                Bullet(icon: "opticaldisc", color: Style.accent, text: "Benötigt wird Ihre eigene Kopie von Emergency 4 Deluxe mit der Em4.exe 1.3f. Haben Sie die Steam-Version, zeigt das Setup im nächsten Schritt, wie Sie zur 1.3f kommen.")
+                Bullet(icon: "puzzlepiece.extension", color: Style.accent, text: "Mods sind optional: Im Launcher unter „Mods“ installieren Sie sie aus dem Katalog von EmergencyX oder fügen eine selbst geladene Mod hinzu.")
                 Bullet(icon: "lock.shield", color: Style.okColor, text: "Dieser Installer enthält weder das Spiel noch Spielcode. Er bringt nur eigenen Code und freie Bibliotheken mit.")
-                Bullet(icon: "hammer", color: Style.accent, text: "Die App wird erst jetzt auf Ihrem Mac aus Ihren Spieldateien gebaut. Das dauert je nach Mac 15 bis 40 Minuten.")
+                Bullet(icon: "hammer", color: Style.accent, text: "Die App wird erst jetzt auf Ihrem Mac aus Ihren Spieldateien gebaut. Das dauert je nach Mac 10 bis 40 Minuten.")
                 Bullet(icon: "person.fill", color: Style.warnColor, text: "Es entsteht nichts zur Weitergabe. Die gebaute App ist nur für Ihren eigenen Gebrauch.")
             }
             if let p = m.kitProblem {
@@ -172,7 +172,7 @@ struct GameView: View {
                     Divider().padding(.vertical, 2)
                     InfoRow(ok: m.hasData, title: "Ordner Data", okText: "vorhanden", badText: "fehlt – der Ordner sieht nicht nach einer Spielinstallation aus", level: m.hasData ? .ok : .fail)
                     if m.hasData && !m.dataList.isEmpty { DataRow(m: m) }
-                    InfoRow(ok: m.hasMod, title: "Mods (optional, Ordner Mods/)", okText: "gefunden – Auswahl im Launcher", badText: "keine – das Grundspiel läuft auch ohne Mod", level: .ok)
+                    InfoRow(ok: m.hasMod, title: "Mods (optional, Ordner Mods/)", okText: "gefunden – Auswahl im Launcher", badText: "keine – das Grundspiel läuft ohne Mod; Mods später im Launcher", level: .ok)
                 }.padding(.top, 14)
                 if let msg = m.exeMessage {
                     Label(msg.text, systemImage: msg.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
