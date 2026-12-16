@@ -306,6 +306,7 @@ enum ModCatalog {
 
         let work = NSTemporaryDirectory() + "em4mac-modcatalog-" + UUID().uuidString
         try fm.createDirectory(atPath: work, withIntermediateDirectories: true)
+        fm.createFile(atPath: work + "/owner.pid", contents: Data("\(getpid())".utf8))   // cleanupStaleWork lässt laufende in Ruhe
         defer { try? fm.removeItem(atPath: work) }
         let zip = work + "/pkg.zip"
         var used: CatalogArtifact?
@@ -420,7 +421,10 @@ enum ModCatalog {
     struct ZipEntry { var name: String; var size: Int64; var isLink: Bool }
     /// Zentralverzeichnis einer Zip-Datei lesen (auch Zip64), ohne zu entpacken
     static func zipEntries(_ path: String) throws -> [ZipEntry] {
-        guard let fh = FileHandle(forReadingAtPath: path) else { throw CatalogError("Paket nicht lesbar.") }
+        guard let fh = FileHandle(forReadingAtPath: path) else {
+            let why = FileManager.default.fileExists(atPath: path) ? String(cString: strerror(errno)) : "Datei fehlt"
+            throw CatalogError("Paket nicht lesbar (\(why)). Bitte noch einmal versuchen.")
+        }
         defer { try? fh.close() }
         let len = Int64(try fh.seekToEnd())
         func read(_ off: Int64, _ n: Int) throws -> [UInt8] {
@@ -494,14 +498,22 @@ enum ModCatalog {
         }
     }
 
-    /// Datei laden, dabei SHA-512 (hex) bilden
-    /// Reste abgebrochener Installationen (Launcher hart beendet) beim Start entfernen; es läuft nur ein Launcher.
+    /// Reste abgebrochener Installationen (Launcher hart beendet) entfernen: nur Ordner, deren Prozess (owner.pid)
+    /// nicht mehr läuft und die seit 10 Minuten unverändert sind.
     static func cleanupStaleWork() {
         let tmp = NSTemporaryDirectory(), fm = FileManager.default
         for n in (try? fm.contentsOfDirectory(atPath: tmp)) ?? [] where n.hasPrefix("em4mac-modcatalog-") {
-            try? fm.removeItem(atPath: tmp + n)
+            let d = tmp + n
+            if let s = fm.contents(atPath: d + "/owner.pid").flatMap({ String(data: $0, encoding: .utf8) }), let pid = Int32(s),
+               kill(pid, 0) == 0 || errno == EPERM { continue }
+            let newest = ((try? fm.contentsOfDirectory(atPath: d)) ?? []).compactMap {
+                (try? fm.attributesOfItem(atPath: d + "/" + $0))?[.modificationDate] as? Date } .max()
+            if let t = newest, Date().timeIntervalSince(t) < 600 { continue }
+            try? fm.removeItem(atPath: d)
         }
     }
+
+    /// Datei laden, dabei SHA-512 (hex) bilden
 
     static func download(_ url: URL, to path: String, progress: @escaping (CatalogProgress) -> Void) async throws -> String {
         let (bytes, resp) = try await URLSession.shared.bytes(for: request(url))

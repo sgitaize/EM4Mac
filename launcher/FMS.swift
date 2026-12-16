@@ -63,11 +63,17 @@ final class FMSServer {
     private let langDirs: [String]
     private var incidentParser: LogIncidentParser?   // Einsaetze aus logfile.txt (Mod-Profil logIncidents), nil = nur einsaetze.txt
     /// Karte (FMSMap.swift): Minimap + Umrechnung, Marker-Datei, PNG-Cache; nil = kein Karten-Reiter
-    var map: FMSMapSource?
+    var map: FMSMapSource? { maps.first }
+    /// alle Karten der aktiven Mod; die Seite wählt per ?karte=<Schlüssel> (ohne: die erste, Freeplay)
+    var maps: [FMSMapSource] = []
+    private func pickMap(_ comps: URLComponents?) -> FMSMapSource? {
+        if let k = comps?.queryItems?.first(where: { $0.name == "karte" })?.value, let m = maps.first(where: { $0.key == k }) { return m }
+        return map
+    }
     var markers: FMSMarkerStore?
     var mapCacheDir = NSTemporaryDirectory() + "em4-fms-karten"
     var ffmpeg: String?
-    private var mapPNG: Data?
+    private var mapPNG: [String: Data] = [:]
 
     // Zustand (nur auf q)
     private var groups: [String] = []
@@ -453,19 +459,21 @@ final class FMSServer {
             }
             var body = Data()
             if let r = req.range(of: Data("\r\n\r\n".utf8)) { body = Data(req[r.upperBound...]) }
-            return markerChange(c, method: method, id: comps?.queryItems?.first(where: { $0.name == "id" })?.value, body: body, setCookie: setCookie)
+            return markerChange(c, map: pickMap(comps), method: method, id: comps?.queryItems?.first(where: { $0.name == "id" })?.value, body: body, setCookie: setCookie)
         }
         switch path {
         case "/api/karte":
-            guard let m = map else { return send(c, 404, "Not Found", "application/json; charset=utf-8", Data("{\"karte\":null}".utf8), head: head) }
+            guard let m = pickMap(comps) else { return send(c, 404, "Not Found", "application/json; charset=utf-8", Data("{\"karte\":null}".utf8), head: head) }
             var o = m.infoJSON; o["marker"] = markers?.list(m.key) ?? []; o["symbole"] = FMSMarkerStore.symbols
+            o["karten"] = maps.map { ["karte": $0.key, "name": $0.label] }
             send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8), extra: setCookie, head: head)
         case "/karte.png":
-            if mapPNG == nil, let m = map { mapPNG = m.png(cacheDir: mapCacheDir, ffmpeg: ffmpeg) }
-            guard let png = mapPNG else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("kein Kartenbild (ffmpeg fehlt?)".utf8), head: head) }
+            let m = pickMap(comps)
+            if let m = m, mapPNG[m.key] == nil { mapPNG[m.key] = m.png(cacheDir: mapCacheDir, ffmpeg: ffmpeg) }
+            guard let png = m.flatMap({ mapPNG[$0.key] }) else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("kein Kartenbild (ffmpeg fehlt?)".utf8), head: head) }
             send(c, 200, "OK", "image/png", png, extra: setCookie, head: head)
         case "/api/marker":
-            guard let m = map, let st = markers else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("keine Karte".utf8), head: head) }
+            guard let m = pickMap(comps), let st = markers else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("keine Karte".utf8), head: head) }
             send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: ["karte": m.key, "marker": st.list(m.key)])) ?? Data("{}".utf8), extra: setCookie, head: head)
         case "/", "/index.html": send(c, 200, "OK", "text/html; charset=utf-8", Data(FMSPage.html.utf8), extra: setCookie, head: head)
         case "/api/einsaetze": send(c, 200, "OK", "application/json; charset=utf-8", einsaetzeJSON(), extra: setCookie, head: head)
@@ -474,7 +482,7 @@ final class FMSServer {
         }
     }
 
-    private func markerChange(_ c: NWConnection, method: String, id: String?, body: Data, setCookie: [String]) {
+    private func markerChange(_ c: NWConnection, map: FMSMapSource?, method: String, id: String?, body: Data, setCookie: [String]) {
         let j = "application/json; charset=utf-8"
         func err(_ code: Int, _ reason: String, _ t: String) {
             send(c, code, reason, j, (try? JSONSerialization.data(withJSONObject: ["fehler": t])) ?? Data())
@@ -603,13 +611,14 @@ body.nofms #legend,body.nofms #empty{display:none!important}
 #tab.has{display:block}#tab:hover{border-color:var(--orange)}
 #mapview{flex:1;min-height:0;display:none;gap:16px;padding:10px 16px 12px;font-size:clamp(13px,.95vw,20px)}
 body.map #legend,body.map #main,body.map #empty{display:none!important}body.map #mapview{display:flex}
-#mapbox{position:relative;flex:none;aspect-ratio:1;height:100%;max-width:70%;background:#0a0f16;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair}
-#mapbox img{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;user-select:none;-webkit-user-drag:none}
+#mapbox{position:relative;flex:none;aspect-ratio:1;height:100%;max-width:70%;max-height:600px;background:#0a0f16;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair}
+#mapbox img{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto;user-select:none;-webkit-user-drag:none}
 .pt,.mk{position:absolute;transform:translate(-50%,-50%);z-index:2}
 .pt{width:1.1em;height:1.1em;border-radius:50%;background:var(--kc,#f85149);border:2px solid #fff;box-shadow:0 0 0 3px rgba(0,0,0,.45),0 0 14px var(--kc,#f85149);animation:bl 1.2s infinite;pointer-events:none}
 .mk{min-width:1.7em;height:1.7em;padding:0 .2em;border-radius:.4em;background:rgba(13,17,23,.85);border:1px solid #f0c040;display:flex;align-items:center;justify-content:center;font-size:1em;cursor:pointer;z-index:3}
 .mk:hover,.mk.sel{background:#3a2f0a}
 #mapside{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
+#mapside select{align-self:flex-start;font:inherit;padding:.35em .6em;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:.4em}
 #mapside h3{margin:.3em 0 .1em;font-size:.85em;color:#b8c4d4;letter-spacing:.06em;text-transform:uppercase}
 #mapside .row{display:flex;align-items:center;gap:.6em;background:var(--card);border:1px solid var(--line);border-radius:.4em;padding:.35em .6em;min-width:0}
 #mapside .row span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -792,11 +801,13 @@ const SYM={tuer:["🚪","Tür öffnen nötig"],radioaktiv:["☢️","Radioaktiv"
 const KC={feuer:"#f85149",rettung:"#f0f6fc",polizei:"#2f81f7",technik:"#facc15",gefahrgut:"#fb923c",sonst:"#c084fc"};
 let mapInfo=null,markers=[],selMk=null;
 const api=p=>p+location.search;
+let mapSel=null;try{mapSel=localStorage.getItem("fmsKarteWahl")}catch(e){}
+const mapApi=(p,extra)=>{const q=new URLSearchParams(location.search);if(mapSel)q.set("karte",mapSel);if(extra)for(const k in extra)q.set(k,extra[k]);const s=q.toString();return p+(s?"?"+s:"")};
 function w2p(x,y){const w=mapInfo.welt;return[(x-w.xmin)/(w.xmax-w.xmin)*100,(w.ymax-y)/(w.ymax-w.ymin)*100]}
 function p2w(px,py){const w=mapInfo.welt;return[w.xmin+px*(w.xmax-w.xmin),w.ymax-py*(w.ymax-w.ymin)]}
 async function loadMap(){
-  try{const r=await fetch(api("api/karte"),{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();
-    if(!mapInfo||mapInfo.karte!==j.karte)document.getElementById("mapimg").src=api("karte.png")+(location.search?"&":"?")+"v="+encodeURIComponent(j.karte);
+  try{const r=await fetch(mapApi("api/karte"),{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();
+    if(!mapInfo||mapInfo.karte!==j.karte)document.getElementById("mapimg").src=mapApi("karte.png",{karte:j.karte,v:"hq"});
     mapInfo=j;markers=j.marker||[];document.getElementById("tab").classList.add("has");renderMap()}
   catch(e){}
 }
@@ -814,6 +825,10 @@ function renderMap(){
     d.title=(SYM[m.symbol]||SYM.text)[1]+(m.text?": "+m.text:"");d.dataset.id=m.id;items.push(d)}
   box.replaceChildren(...items);
   const side=document.getElementById("mapside"),out=[el("h3","",mapInfo.titel+" – Karte")];
+  if((mapInfo.karten||[]).length>1){const sel=el("select");sel.id="mapsel";
+    for(const k of mapInfo.karten){const o=el("option","",k.name);o.value=k.karte;if(k.karte===mapInfo.karte)o.selected=true;sel.append(o)}
+    sel.onchange=()=>{mapSel=sel.value;try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}closePop();loadMap()};out.push(sel)}
+  else out.push(el("div","hint",mapInfo.name||""));
   out.push(el("div","hint","Klick auf die Karte setzt einen Marker. Klick auf einen Marker zeigt ihn an bzw. löscht ihn."));
   out.push(el("h3","","Offene Einsätze ("+evs.length+")"));
   if(!evs.length)out.push(el("div","hint","keine"));
@@ -838,12 +853,12 @@ document.getElementById("mapbox").addEventListener("click",ev=>{
   const[x,y]=p2w(px,py),p=popAt(px,py),sel=el("select"),inp=el("input"),e=el("div","e"),b=el("div","b"),ok=el("button","","Speichern"),cl=el("button","","Abbrechen");
   for(const k of mapInfo.symbole||Object.keys(SYM)){const o=el("option","",(SYM[k]||SYM.text)[0]+" "+(SYM[k]||SYM.text)[1]);o.value=k;sel.append(o)}
   inp.placeholder="Hinweis (optional)";inp.maxLength=120;
-  ok.onclick=async()=>{try{const r=await fetch(api("api/marker"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({x,y,symbol:sel.value,text:inp.value})});
+  ok.onclick=async()=>{try{const r=await fetch(mapApi("api/marker",{karte:mapInfo.karte}),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({x,y,symbol:sel.value,text:inp.value})});
     const j=await r.json();if(!r.ok){e.textContent=j.fehler||"Fehler";return}closePop();loadMap()}catch(_){e.textContent="Verbindung verloren"}};
   cl.onclick=closePop;inp.onkeydown=k=>{if(k.key==="Enter")ok.onclick();if(k.key==="Escape")closePop()};
   b.append(ok,cl);p.replaceChildren(el("b","","Marker setzen"),sel,inp,e,b);inp.focus();
 });
-async function delMarker(id){try{await fetch(api("api/marker")+(location.search?"&":"?")+"id="+encodeURIComponent(id),{method:"DELETE"})}catch(e){}loadMap()}
+async function delMarker(id){try{await fetch(mapApi("api/marker",{karte:mapInfo.karte,id}),{method:"DELETE"})}catch(e){}loadMap()}
 loadMap();setInterval(()=>{if(document.body.classList.contains("map")&&!document.getElementById("pop").classList.contains("on"))loadMap()},10000);
 try{if(localStorage.getItem("fmsKarte")==="1")setMode(true)}catch(e){}
 </script></body></html>

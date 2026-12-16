@@ -279,7 +279,7 @@ final class Model: ObservableObject {
         let s = FMSServer(port: port, password: cfg.fmsPassword, configPath: activeMod.fmsConfig, logPath: Paths.gameLogfile,
                           eventsPath: Paths.fmsEvents, langDirs: Paths.langDirs,
                           logIncidents: activeMod.logIncidents.flatMap { LogIncidentParser(profile: $0, modDir: Mods.modsDir + "/" + activeMod.folder) })
-        s.map = FMSMapSource.locate(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
+        s.maps = FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
         s.markers = FMSMarkerStore(path: Paths.user + "/fms-marker.json")
         s.mapCacheDir = Paths.user + "/fms-karten"
         s.ffmpeg = Paths.ffmpeg
