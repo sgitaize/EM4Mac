@@ -131,7 +131,7 @@ Es gibt zwei Wege, eine Mod zu bekommen:
    EM4Mac nicht ausführen; dann die Mod unter Windows installieren und den Ordner aus `Mods/` kopieren.
 
 Getestet ist EM4Mac z. B. mit **Bieberfelde** und **Fuchsburg**; für diese beiden gibt es Extras im Launcher (FMS-Ansicht im
-Browser, Einsatzregler). Andere Mods aus dem Katalog sollten laufen, sind aber auf dem Mac noch ungetestet. Mit den
+Browser, Einsatzregler je Mod). Andere Mods aus dem Katalog sollten laufen, sind aber auf dem Mac noch ungetestet. Mit den
 Mod-Teams ist EM4Mac nicht verbunden; es gelten die Nutzungsbestimmungen der jeweiligen Mod.
 
 ## Was geht, was nicht
@@ -149,9 +149,13 @@ Mod-Teams ist EM4Mac nicht verbunden; es gelten die Nutzungsbestimmungen der jew
 - Multiplayer mit Windows-Spielern: technisch dasselbe Protokoll, aber kaum getestet
 - Windows-Installer von Mods (`.exe`, `.e4mod`) laufen nicht auf dem Mac (siehe [Mods](#mods))
 - Den Mod-Editor und andere Windows-Werkzeuge des Spiels gibt es nicht
+- Fuchsburg im FMS: vorerst nur Fahrzeugstatus, ohne Einsätze und ohne Karte (Fuchsburg meldet Einsätze über eigene Anrufer
+  statt über die Einsatzliste des Spiels; Einsatzort folgt in einem späteren Update)
 
-Fehler bitte als [Issue](https://github.com/sgitaize/EM4Mac/issues) melden, am besten mit dem Log aus
-`~/Library/Logs/em4-recomp/em4.log`.
+**Fehler melden:** im Launcher unter *Info & Updates* → *Fehler melden*. EM4Mac legt ein Diagnose-Paket (Logs, Version, Mods,
+keine Spieldateien, Benutzername entfernt) auf den Schreibtisch und öffnet wahlweise eine Mail mit dem Paket im Anhang oder
+ein vorausgefülltes [Issue](https://github.com/sgitaize/EM4Mac/issues) – dort das Paket hineinziehen. Hochgeladen wird nichts
+automatisch.
 
 ## Aufbau
 
