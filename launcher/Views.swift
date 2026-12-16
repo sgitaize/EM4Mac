@@ -474,6 +474,16 @@ struct PlayView: View {
             .frame(height: 168)
             .disabled(m.running)
 
+            if let a = m.missingAssets, !m.running {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label("Im letzten Spiel (\(m.missingAssetsMod)) fehlten \(a.count) Modell-Dateien", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 13, weight: .semibold)).foregroundColor(Theme.warn)
+                    Hint("Zum Beispiel: " + a.examples.prefix(3).joined(separator: " · ") + ". Die Mod ist unvollständig oder beschädigt installiert – bitte auf der Seite „Mods“ entfernen und neu installieren.", color: Theme.warn)
+                }
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                .background(RoundedRectangle(cornerRadius: 8).stroke(Theme.warn.opacity(0.6)))
+            }
+
             if m.running {
                 HStack(spacing: 12) {
                     StatusDot(on: true)
@@ -893,6 +903,10 @@ struct ModsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 14, weight: .semibold)).foregroundColor(Theme.text)
                     Text(detail).font(.system(size: 11.5)).foregroundColor(Theme.dim).lineLimit(1)
+                    if let bad = m.mangledMods[folder] {
+                        Text("⚠ \(bad.count >= 20 ? "Viele" : "\(bad.count)") beschädigte Dateinamen (z. B. \((bad[0] as NSString).lastPathComponent)) – Dateien fehlen im Spiel. Bitte neu installieren.")
+                            .font(.system(size: 11.5, weight: .semibold)).foregroundColor(Theme.warn).fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 Spacer()
                 HStack(spacing: 6) {

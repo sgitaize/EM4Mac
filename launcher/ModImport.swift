@@ -70,6 +70,8 @@ enum ModImport {
                 try ModCatalog.checkSpace(total, at: mods)
                 try fm.createDirectory(atPath: x, withIntermediateDirectories: true)
                 try ModCatalog.run("/usr/bin/ditto", ["-x", "-k", path, x])
+                try ModCatalog.fixLegacyNames(zip: path, extractedTo: x)
+                try ModCatalog.verifyExtracted(zip: path, root: x)
             } else {
                 try ModCatalog.checkTree(path)   // Verknüpfungen im Quellordner ablehnen
                 try ModCatalog.checkSpace(treeSize(path), at: mods)

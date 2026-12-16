@@ -141,6 +141,7 @@ struct InfoView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     about
+                    BugReportCard(m: m)
                     updates
                     manual
                     if !m.updateLog.isEmpty || m.updateBusy { log }

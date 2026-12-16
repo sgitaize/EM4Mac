@@ -336,6 +336,8 @@ enum ModCatalog {
         try fm.createDirectory(atPath: ex, withIntermediateDirectories: true)
         progress(CatalogProgress(phase: .unpack))
         try run("/usr/bin/ditto", ["-x", "-k", zip, ex])
+        try fixLegacyNames(zip: zip, extractedTo: ex)
+        try verifyExtracted(zip: zip, root: ex)
         try checkTree(ex)
         if Task.isCancelled { throw CatalogError(cancelledText) }   // ab hier nicht mehr abbrechen (Ordnertausch)
         progress(CatalogProgress(phase: .finish))
@@ -418,7 +420,38 @@ enum ModCatalog {
         }
     }
 
-    struct ZipEntry { var name: String; var size: Int64; var isLink: Bool }
+    struct ZipEntry { var name: String; var size: Int64; var isLink: Bool; var raw: [UInt8] = []; var utf8Flag = false }
+
+    static let cp437 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(CFStringEncoding(CFStringEncodings.dosLatinUS.rawValue)))
+    /// Namen ohne UTF-8-Kennzeichen, die kein gültiges UTF-8 sind: so meint es ein Windows-Packer (OEM-Zeichensatz CP437/850,
+    /// ß = 0xE1, ä = 0x84) – und so legt ditto sie an (liest sie als MacRoman: ß -> „·“). nil = Name unverändert.
+    static func legacyName(_ e: ZipEntry) -> (ditto: String, right: String)? {
+        guard !e.utf8Flag, e.raw.contains(where: { $0 >= 0x80 }), String(bytes: e.raw, encoding: .utf8) == nil,
+              let d = String(bytes: e.raw, encoding: .macOSRoman), let r = String(bytes: e.raw, encoding: cp437), d != r else { return nil }
+        return (d, r)
+    }
+
+    /// Nach `ditto -x -k`: falsch dekodierte Namen (s. legacyName) richtig stellen, tiefste zuerst. Ohne das findet das Spiel
+    /// z. B. Bieberfeldes „straßenlaterne01a.v3o“ nicht (heißt sonst „stra·enlaterne01a.v3o“ – Laternen fehlen). Gibt die Anzahl zurück.
+    @discardableResult
+    static func fixLegacyNames(zip: String, extractedTo root: String) throws -> Int {
+        let fm = FileManager.default
+        var moves: [String: String] = [:]   // falscher Pfad (relativ) -> richtiger letzter Bestandteil
+        for e in try zipEntries(zip) {
+            guard let (d, r) = legacyName(e) else { continue }
+            let dc = d.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            let rc = r.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+            guard dc.count == rc.count else { continue }
+            for i in dc.indices where dc[i] != rc[i] { moves[dc[0...i].joined(separator: "/")] = rc[i] }
+        }
+        var n = 0
+        for (wrong, name) in moves.sorted(by: { $0.key.split(separator: "/").count > $1.key.split(separator: "/").count }) {
+            let src = root + "/" + wrong, dst = (src as NSString).deletingLastPathComponent + "/" + name
+            guard fm.fileExists(atPath: src), !fm.fileExists(atPath: dst) else { continue }
+            try fm.moveItem(atPath: src, toPath: dst); n += 1
+        }
+        return n
+    }
     /// Zentralverzeichnis einer Zip-Datei lesen (auch Zip64), ohne zu entpacken
     static func zipEntries(_ path: String) throws -> [ZipEntry] {
         guard let fh = FileHandle(forReadingAtPath: path) else {
@@ -468,7 +501,7 @@ enum ModCatalog {
             }
             // Unix-Rechte im oberen Wort (made by 3 = Unix, 19 = macOS): Typ 0o120000 = Verknüpfung
             let isLink = (made == 3 || made == 19) && ((ext >> 16) & 0o170000) == 0o120000
-            out.append(ZipEntry(name: name, size: usize, isLink: isLink))
+            out.append(ZipEntry(name: name, size: usize, isLink: isLink, raw: nb, utf8Flag: flags & 0x800 != 0))
             p += 46 + nl + xl + cl
         }
         return out

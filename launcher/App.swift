@@ -92,6 +92,7 @@ struct EM4LauncherApp: App {
         if args.contains("--mpcode-test") { MPConfig.cli(args) }                                  // Testhilfe MP-Konfig-Code, ohne Fenster
         if args.contains("--modcatalog-test") { ModCatalog.cli(args) }
         if args.contains("--modimport-test") { ModImport.cli(args) }                              // Testhilfe „Mod hinzufügen“, ohne Fenster
+        if args.contains("--bugreport-test") { BugReport.cli() }                                   // Testhilfe Fehlerbericht, ohne Fenster
         if args.contains("--hung-test") { HungGame.cli(args) }                                    // Testhilfe hängendes Spiel, ohne Fenster
         if args.contains("--scriptpatch-test") { ScriptPatches.cli(args) }                            // Testhilfe Mod-Katalog, ohne Fenster
         if args.contains("--direct") || Paths.env["EM4_DIRECT"] == "1" {

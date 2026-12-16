@@ -35,6 +35,10 @@ final class Model: ObservableObject {
     func dismissOldAppHint() { cfg.oldAppHintDone = true; oldApps = [] }
     @Published var status = "Bereit."
     @Published var running = false
+    /// AssetCheck: Mod-Ordner mit beschädigten Dateinamen (Ordner -> Beispiele) und fehlende Modelle im letzten Spiel
+    @Published var mangledMods: [String: [String]] = [:]
+    @Published var missingAssets: AssetCheck.Missing?
+    @Published var missingAssetsMod = ""
     @Published var gamePid: Int32 = 0
 
     // FMS
@@ -107,6 +111,12 @@ final class Model: ObservableObject {
         specsMessage = ""
         mpContext = MPContext.active(activeMod, sp: specsOriginal)
         mpMessage = ""; mpInput = ""
+        let folders = mods.map(\.folder), dir = Mods.modsDir
+        DispatchQueue.global(qos: .utility).async {
+            var r: [String: [String]] = [:]
+            for f in folders { let b = AssetCheck.mangledNames(in: dir + "/" + f); if !b.isEmpty { r[f] = b } }
+            DispatchQueue.main.async { self.mangledMods = r }
+        }
     }
     /// Auswahl fuer den naechsten Start ("" = Grundspiel)
     func selectMod(_ folder: String) {
@@ -233,6 +243,7 @@ final class Model: ObservableObject {
         // „Spiel beenden“ im Launcher = SIGTERM: das Spiel endet dann mit 143 (128 + 15, geordnet) oder 15 (ältere Spiele)
         let byUs = terminating && (code == 143 || code == SIGTERM)
         running = false; process = nil; gamePid = 0; terminating = false
+        missingAssets = AssetCheck.missingModels(log: Paths.gameLogfile); missingAssetsMod = modLabel ?? "Grundspiel"
         status = code == 0 || byUs ? "Spiel beendet." : "Spiel beendet (Code \(code)). Log: \(Paths.logFile)"
         loadGameSettings()
         music.play()
