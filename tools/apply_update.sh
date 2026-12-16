@@ -90,7 +90,13 @@ game=${EM4_GAME:-}
 [ -n "$game" ] || game=$(head -n1 "$user/game-path" 2>/dev/null || true)
 [ -n "$game" ] || game=$HOME/Games/Emergency4
 if [ -f "$game/Em4.exe" ]; then
-    [ "$(shasum -a 256 "$game/Em4.exe" | cut -d' ' -f1)" = "$em4exe" ] || die "Em4.exe in $game passt nicht zum Paket (sha256)"
+    if [ "$(shasum -a 256 "$game/Em4.exe" | cut -d' ' -f1)" != "$em4exe" ]; then
+        # Kit: gleiche Em4.exe mit anderem Dateikopf/Ressourcen (Code-Hash, installer/kit/em4_codehash.py) ist ok
+        code=
+        [ $kit = 1 ] && [ -f "$pk/kit/em4_codehash.py" ] && code=$(/usr/bin/python3 "$pk/kit/em4_codehash.py" "$game/Em4.exe" 2>/dev/null) || true
+        [ -n "$code" ] && grep -q "^$code Em4.exe\$" "$pk/kit/code-hashes.txt" 2>/dev/null \
+            || die "Em4.exe in $game passt nicht zum Paket (sha256)"
+    fi
 elif [ $kit = 1 ]; then
     die "Spielordner nicht gefunden ($game) – das Kit-Update baut die App aus dem Spiel neu"
 else

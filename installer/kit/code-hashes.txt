@@ -1,0 +1,3 @@
+# Code-Hash (installer/kit/em4_codehash.py: .text/.rdata/.data samt Lage) der unterstützten Em4.exe 1.3f (Build 11.10.2007).
+# Gilt, wenn der Datei-Hash in hashes.txt nicht passt: gleiche Exe mit anderem Dateikopf (z. B. 4-GB-Flag) oder anderen Ressourcen.
+934c1e1949f94e363a6f2adfbc11e6e088d87f319d9eee8102caa753d5204aba Em4.exe

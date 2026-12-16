@@ -238,7 +238,7 @@ struct SteamNote: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Das ist die Steam-Version", systemImage: "info.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
-            Text("Die Em4.exe aus Steam (2010) hat einen Kopierschutz (SteamStub) und wird nicht unterstützt. Benötigt wird die Em4.exe der Version 1.3f von 2007, zum Beispiel aus der Original-Installation von Emergency 4 Deluxe mit dem Patch 1.3f.")
+            Text("Die Em4.exe aus Steam (2010) hat einen Kopierschutz (SteamStub) und wird nicht unterstützt. Benötigt wird die Em4.exe der Version 1.3f von 2007, zum Beispiel aus der DVD-Ausgabe von Emergency 4 Deluxe. Steam allein reicht für EM4Mac leider nicht.")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)

@@ -34,7 +34,7 @@ cc -mmacosx-version-min=14.0 "$RTOBJ"/*.o $LIBS -lpthread -lm -Wl,-undefined,dyn
 
 rm -rf "$KIT"
 mkdir -p "$KIT"/tools "$KIT"/src "$KIT"/analysis "$KIT"/rt "$KIT"/py "$KIT"/vendor/pcrecomp/runtime/recomp32
-cp installer/kit/build.sh installer/kit/kit.mk installer/kit/hashes.txt installer/kit/steam-hashes.txt "$KIT"/
+cp installer/kit/build.sh installer/kit/kit.mk installer/kit/hashes.txt installer/kit/steam-hashes.txt installer/kit/code-hashes.txt installer/kit/em4_codehash.py "$KIT"/
 # Prüfsummen des Original-Data-Ordners (nur Hashes) für die Data-Prüfung im Setup (installer/setup, Hinweis bei Mod-Resten)
 cp tools/data/em4-original.tsv "$KIT"/data-original.tsv
 cp tools/apply_overrides.py tools/merge_dispatch.py tools/rebase_pe.py "$KIT"/tools/

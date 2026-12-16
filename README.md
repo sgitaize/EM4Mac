@@ -37,8 +37,9 @@ und ohne Windows-VM. Das Spielprogramm wird auf deinem eigenen Mac aus deiner ei
 
 Das Setup prüft jede benötigte Datei per SHA-256 und sagt dir genau, was fehlt oder nicht passt.
 
-- **Benötigt wird die `Em4.exe` von EMERGENCY 4 Deluxe 1.3f** (Build von 2007), dazu der übrige Spielordner
-  (`Data/`, `vBase71.dll`, `vision71.dll` usw.).
+- **Benötigt wird die `Em4.exe` von EMERGENCY 4 Deluxe 1.3f** (Build vom 11.10.2007, z. B. aus der DVD-Ausgabe), dazu der
+  übrige Spielordner (`Data/`, `vBase71.dll`, `vision71.dll` usw.). Geprüft wird der Programmcode, nicht die ganze Datei:
+  Dieselbe Exe mit gesetztem 4-GB-Flag oder anderem Symbol wird ebenfalls erkannt.
 - **Die `Em4.exe` der Steam-Version wird nicht unterstützt.** Sie ist ein anderer Build (2010) und mit dem Kopierschutz
   SteamStub verschlüsselt. EM4Mac umgeht keinen Kopierschutz – das Setup erkennt diese Datei und erklärt das.
 - Der `Data/`-Ordner sollte im Originalzustand sein. Hat ein Mod-Installer dort Dateien überschrieben, zeigt das Setup
@@ -62,7 +63,8 @@ steamcmd +@sSteamCmdForcePlatformType windows \
 (`757210` ist die App-ID von EMERGENCY 4 Deluxe auf Steam. SteamCMD fragt nach Passwort und Steam-Guard-Code.)
 
 Damit hast du den kompletten, originalen Spielordner – **aber mit der Steam-`Em4.exe`, die EM4Mac nicht unterstützt** (siehe
-oben). Für EM4Mac brauchst du zusätzlich die `Em4.exe` 1.3f aus einer Nicht-Steam-Ausgabe von EMERGENCY 4 Deluxe.
+oben). **Steam allein reicht für EM4Mac also nicht:** Du brauchst zusätzlich die `Em4.exe` 1.3f aus einer Nicht-Steam-Ausgabe
+von EMERGENCY 4 Deluxe, z. B. der DVD.
 
 Andere Wege, den Spielordner auf den Mac zu bringen: von einem Windows-PC kopieren (USB-Stick, Netzwerk) oder von einer
 vorhandenen Installation einer Nicht-Steam-Ausgabe. Wohin der Ordner kommt, ist egal; Standard ist `~/Games/Emergency4`.

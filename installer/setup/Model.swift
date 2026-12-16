@@ -36,6 +36,8 @@ final class Model: ObservableObject {
     @Published var dataChecking = false
     @Published var dataDone = 0
     let steamHashes: Set<String>
+    /// Code-Hashes der Em4.exe (code-hashes.txt): gleiche Exe mit anderem Dateikopf/Ressourcen gilt als passend
+    let codeHashes: Set<String>
 
     // Voraussetzungen
     @Published var reqs: [Req] = []
@@ -74,6 +76,7 @@ final class Model: ObservableObject {
         let kit = Paths.kit
         required = parseHashList(kit.appendingPathComponent("hashes.txt"))
         steamHashes = Set(parseHashList(kit.appendingPathComponent("steam-hashes.txt")).map { $0.sha })
+        codeHashes = Set(parseHashList(kit.appendingPathComponent("code-hashes.txt")).filter { $0.file == "Em4.exe" }.map { $0.sha })
         dataList = parseDataList(Paths.dataList)
         let d = Paths.env["EM4_SETUP_GAME"].map { URL(fileURLWithPath: $0) } ?? Paths.defaultGame
         if FileManager.default.fileExists(atPath: d.path) { setGameDir(d) }
@@ -141,7 +144,7 @@ final class Model: ObservableObject {
         steamFound = false
         checks = required.map { FileCheck(entry: $0) }
         checking = true
-        let req = required, steam = steamHashes
+        let req = required, steam = steamHashes, codes = codeHashes
         Task.detached(priority: .userInitiated) { [weak self] in
             for (i, e) in req.enumerated() {
                 let url = dir.appendingPathComponent(e.file)
@@ -151,6 +154,7 @@ final class Model: ObservableObject {
                 else if let h = sha256(of: url) {
                     if h == e.sha { st = .ok }
                     else if e.file == "Em4.exe" && steam.contains(h) { st = .steam }
+                    else if e.file == "Em4.exe", let c = codeHash(of: url), codes.contains(c) { st = .ok }
                     else { st = .wrong }
                 } else { st = .wrong }
                 await MainActor.run { self?.setState(i, st) }

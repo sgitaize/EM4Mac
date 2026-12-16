@@ -62,6 +62,11 @@ while read -r sum file; do
     case "$sum" in ''|\#*) continue ;; esac
     [ -f "$GAME/$file" ] || fail "$file fehlt im Spielordner"
     have=$(shasum -a 256 "$GAME/$file" | awk '{print $1}')
+    if [ "$have" != "$sum" ] && [ "$file" = Em4.exe ] \
+       && code=$("$PY" "$KIT/em4_codehash.py" "$GAME/$file" 2>/dev/null) && grep -q "^$code $file\$" "$KIT/code-hashes.txt" 2>/dev/null; then
+        echo "Em4.exe: gleicher Code wie 1.3f (Dateikopf/Ressourcen abweichend) – ok"
+        have=$sum
+    fi
     if [ "$have" != "$sum" ]; then
         if [ "$file" = Em4.exe ] && grep -q "^$have " "$KIT/steam-hashes.txt" 2>/dev/null; then
             fail "Em4.exe ist die Steam-Version (mit Kopierschutz). Benötigt wird Em4.exe 1.3f (2007)."

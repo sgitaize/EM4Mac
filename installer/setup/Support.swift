@@ -72,6 +72,37 @@ func sha256(of url: URL) -> String? {
     return hasher.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
+/// Code-Hash der Em4.exe wie installer/kit/em4_codehash.py: sha256 über ImageBase, Einsprung und Lage + Rohbytes von
+/// .text/.rdata/.data. Dateikopf (4-GB-Flag, Prüfsumme) und Ressourcen zählen nicht – gleicher Code ⇒ gleicher Lift.
+func codeHash(of url: URL) -> String? {
+    guard let d = try? Data(contentsOf: url), d.count > 0x40, d[0] == 0x4D, d[1] == 0x5A else { return nil }
+    let b = [UInt8](d)
+    func u16(_ o: Int) -> Int? { o + 2 <= b.count ? Int(b[o]) | Int(b[o + 1]) << 8 : nil }
+    func u32(_ o: Int) -> UInt32? { o + 4 <= b.count ? UInt32(b[o]) | UInt32(b[o + 1]) << 8 | UInt32(b[o + 2]) << 16 | UInt32(b[o + 3]) << 24 : nil }
+    func le(_ v: UInt32) -> [UInt8] { [UInt8(v & 0xff), UInt8(v >> 8 & 0xff), UInt8(v >> 16 & 0xff), UInt8(v >> 24 & 0xff)] }
+    guard let peU = u32(0x3C) else { return nil }
+    let pe = Int(peU)
+    guard pe + 24 < b.count, b[pe] == 0x50, b[pe + 1] == 0x45, b[pe + 2] == 0, b[pe + 3] == 0,
+          let nsec = u16(pe + 6), let optSize = u16(pe + 20) else { return nil }
+    let opt = pe + 24
+    guard u16(opt) == 0x10B, let entry = u32(opt + 16), let base = u32(opt + 28) else { return nil }
+    var secs: [String: (va: UInt32, vsize: UInt32, rsize: UInt32, raw: UInt32)] = [:]
+    for i in 0..<nsec {
+        let o = opt + optSize + 40 * i
+        guard o + 40 <= b.count, let vs = u32(o + 8), let va = u32(o + 12), let rs = u32(o + 16), let raw = u32(o + 20) else { return nil }
+        let name = String(decoding: b[o..<o + 8].prefix { $0 != 0 }, as: UTF8.self)
+        secs[name] = (va, vs, rs, raw)
+    }
+    var h = SHA256()
+    h.update(data: Data(le(base) + le(entry)))
+    for n in [".text", ".rdata", ".data"] {
+        guard let s = secs[n], Int(s.raw) + Int(s.rsize) <= b.count else { return nil }
+        h.update(data: Data(Array(n.utf8) + [0] + le(s.va) + le(s.vsize) + le(s.rsize)))
+        h.update(data: d.subdata(in: Int(s.raw)..<Int(s.raw) + Int(s.rsize)))
+    }
+    return h.finalize().map { String(format: "%02x", $0) }.joined()
+}
+
 // MARK: - Spielordner-Prüfung
 
 enum FileState: Equatable { case pending, checking, ok, missing, wrong, steam }

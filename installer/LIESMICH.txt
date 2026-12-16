@@ -13,8 +13,9 @@ Voraussetzungen
   - mindestens 8 GB RAM (16 GB empfohlen; das Bauen braucht bis zu 7 GB)
   - mindestens 5 GB freier Speicher
   - Xcode Command Line Tools (das Setup installiert sie auf Wunsch: "xcode-select --install")
-  - Emergency 4 Deluxe 1.3f mit Em4.exe von 2007. Die Em4.exe der Steam-Version (2010,
-    Kopierschutz) wird nicht unterstützt.
+  - Emergency 4 Deluxe 1.3f mit Em4.exe von 2007 (z. B. DVD-Ausgabe; geprüft wird der
+    Programmcode, ein gesetztes 4-GB-Flag stört nicht). Die Em4.exe der Steam-Version
+    (2010, Kopierschutz) wird nicht unterstützt.
 
 Ablauf
   1. EM4Mac-Installer.pkg öffnen und durchklicken (installiert "EM4Mac Setup" nach
