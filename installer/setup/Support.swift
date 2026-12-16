@@ -324,8 +324,14 @@ struct DataReport {
     var byMod: [String: Int] = [:]
     var seconds: Double = 0
     var isOriginal: Bool { changed.isEmpty && missing.isEmpty && extra.isEmpty }
+    /// Englische Sprachversion (z. B. SteamCMD ohne „language german“): deutsche Sprachdateien fehlen, englische sind da
+    var isEnglishVersion: Bool {
+        missing.filter { $0.lowercased().hasPrefix("data/lang/de/") }.count > 500
+            && extra.contains { $0.lowercased().hasPrefix("data/lang/en/") }
+    }
     var mods: [String] { byMod.sorted { $0.value > $1.value || ($0.value == $1.value && $0.key < $1.key) }.map { $0.key } }
     var summary: String {
+        if isEnglishVersion { return "englische Sprachversion" }
         var p: [String] = []
         if !changed.isEmpty { p.append("\(changed.count) verändert") }
         if !missing.isEmpty { p.append("\(missing.count) fehlen") }

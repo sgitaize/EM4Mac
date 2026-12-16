@@ -56,11 +56,15 @@ brew install --cask steamcmd     # oder von https://developer.valvesoftware.com/
 steamcmd +@sSteamCmdForcePlatformType windows \
          +force_install_dir ~/Games/Emergency4 \
          +login DEIN_STEAM_NAME \
+         +app_set_config 757210 language german \
          +app_update 757210 validate \
          +quit
 ```
 
-(`757210` ist die App-ID von EMERGENCY 4 Deluxe auf Steam. SteamCMD fragt nach Passwort und Steam-Guard-Code.)
+(`757210` ist die App-ID von EMERGENCY 4 Deluxe auf Steam. SteamCMD fragt nach Passwort und Steam-Guard-Code; bei der
+Steam-Guard-App bestätigst du die Anmeldung dort – kommt keine Benachrichtigung, die App öffnen und unter dem Schild-Symbol nachsehen.
+`DEIN_STEAM_NAME` ist der Kontoname, mit dem du dich anmeldest, nicht der Anzeigename im Profil. Ohne `language german` lädt
+SteamCMD die **englische** Version; das Setup merkt das und sagt dir Bescheid. Die Passwortabfrage braucht ein echtes Terminal.)
 
 Damit hast du den kompletten, originalen Spielordner – **aber mit der Steam-`Em4.exe`, die EM4Mac nicht unterstützt** (siehe
 oben). **Steam allein reicht für EM4Mac also nicht:** Du brauchst zusätzlich die `Em4.exe` 1.3f aus einer Nicht-Steam-Ausgabe

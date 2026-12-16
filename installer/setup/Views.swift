@@ -272,6 +272,29 @@ struct DataNote: View {
         let mods = r.mods
         let who = mods.isEmpty ? "vermutlich vom Installer einer Mod"
             : "vermutlich vom Installer der Mod „\(mods.joined(separator: "“, „"))“"
+        if r.isEnglishVersion { englishNote } else { modNote(who) }
+    }
+    /// SteamCMD ohne Sprachangabe lädt Englisch; EM4Mac ist mit der deutschen Version gebaut und getestet
+    private var englishNote: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label("Das ist die englische Sprachversion", systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
+            Text("Im Ordner fehlen die deutschen Sprachdateien (Data/Lang/de), dafür liegen englische da. EM4Mac ist mit der deutschen Version gebaut und getestet, und die deutschen Mods brauchen sie. So holst du die deutsche Version (danach diesen Ordner einfach noch einmal wählen):")
+                .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Text("• Steam (Windows/Mac): Emergency 4 → Eigenschaften → Sprache → Deutsch, dann den Ordner neu kopieren\n• SteamCMD: denselben Befehl mit „+app_set_config 757210 language german“ vor „+app_update“ noch einmal ausführen (siehe README)")
+                .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Text("Du kannst trotzdem weitermachen, aber dann ist das Spiel nicht vollständig.")
+                    .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+                Spacer()
+                Button("Liste zeigen") { m.showDataList() }.controlSize(.small)
+            }
+        }
+        .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Style.warnColor.opacity(0.12)))
+        .padding(.top, 10)
+    }
+    private func modNote(_ who: String) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             Label("Der Data-Ordner ist nicht im Originalzustand", systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
