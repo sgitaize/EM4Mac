@@ -824,10 +824,16 @@ function renderMap(){
   for(const m of markers){const d=pin("mk"+(selMk===m.id?" sel":""),m.x,m.y);d.textContent=(SYM[m.symbol]||SYM.text)[0];
     d.title=(SYM[m.symbol]||SYM.text)[1]+(m.text?": "+m.text:"");d.dataset.id=m.id;items.push(d)}
   box.replaceChildren(...items);
-  const side=document.getElementById("mapside"),out=[el("h3","",mapInfo.titel+" – Karte")];
-  if((mapInfo.karten||[]).length>1){const sel=el("select");sel.id="mapsel";
-    for(const k of mapInfo.karten){const o=el("option","",k.name);o.value=k.karte;if(k.karte===mapInfo.karte)o.selected=true;sel.append(o)}
-    sel.onchange=()=>{mapSel=sel.value;try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}closePop();loadMap()};out.push(sel)}
+  const side=document.getElementById("mapside");
+  if(document.activeElement&&document.activeElement.id==="mapsel")return;   // Liste offen: Seitenleiste nicht neu aufbauen
+  const out=[el("h3","",mapInfo.titel+" – Karte")];
+  if((mapInfo.karten||[]).length>1){
+    // dieselbe Auswahlliste weiterverwenden (bei jedem Neuaufbau neu erzeugt, klappte sie sofort wieder zu)
+    let sel=document.getElementById("mapsel");const sig=mapInfo.karten.map(k=>k.karte).join("|");
+    if(!sel||sel.dataset.sig!==sig){sel=el("select");sel.id="mapsel";sel.dataset.sig=sig;
+      for(const k of mapInfo.karten){const o=el("option","",k.name);o.value=k.karte;sel.append(o)}
+      sel.onchange=()=>{mapSel=sel.value;sel.blur();try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}closePop();loadMap()}}
+    if(document.activeElement!==sel)sel.value=mapInfo.karte;out.push(sel)}
   else out.push(el("div","hint",mapInfo.name||""));
   out.push(el("div","hint","Klick auf die Karte setzt einen Marker. Klick auf einen Marker zeigt ihn an bzw. löscht ihn."));
   out.push(el("h3","","Offene Einsätze ("+evs.length+")"));
