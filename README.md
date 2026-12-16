@@ -49,7 +49,21 @@ Das Setup prüft jede benötigte Datei per SHA-256 und sagt dir genau, was fehlt
 ### Spieldateien ohne Windows auf den Mac holen
 
 Steam für Mac zeigt EMERGENCY 4 Deluxe nicht zum Installieren an, weil es ein reines Windows-Spiel ist. Die Dateien deines
-Steam-Kaufs bekommst du trotzdem ohne Windows und ohne VM, mit **SteamCMD**, dem offiziellen Kommandozeilen-Werkzeug von Valve:
+Steam-Kaufs bekommst du trotzdem ohne Windows und ohne VM, mit **SteamCMD**, dem offiziellen Kommandozeilen-Werkzeug von Valve.
+
+**Am einfachsten mit dem Skript** – in der Terminal-App einfügen:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/sgitaize/EM4Mac/main/tools/spiel_von_steam.sh)"
+```
+
+Es besorgt SteamCMD (über Homebrew, falls installiert, sonst direkt von Valve, ohne Admin-Rechte), fragt nach deinem
+Steam-Kontonamen, lädt das Spiel auf Deutsch nach `~/Games/Emergency4` und öffnet danach das Setup mit diesem Ordner.
+Passwort und Steam-Guard-Code gibst du direkt bei Steam ein; das Skript sieht sie nicht. Einen vorhandenen Spielordner rührt
+es nicht an. Anderer Ordner: Pfad anhängen, z. B. `… spiel_von_steam.sh)" -- ~/Games/Emergency4-Steam`.
+[Skript ansehen](tools/spiel_von_steam.sh)
+
+**Oder von Hand:**
 
 ```sh
 brew install --cask steamcmd     # oder von https://developer.valvesoftware.com/wiki/SteamCMD
