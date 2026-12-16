@@ -66,6 +66,8 @@ final class FMSServer {
     var map: FMSMapSource? { maps.first }
     /// alle Karten der aktiven Mod; die Seite wählt per ?karte=<Schlüssel> (ohne: die erste, Freeplay)
     var maps: [FMSMapSource] = []
+    /// false = Mod-Profil ohne verlässliche Einsätze (Fuchsburg): keine Einsätze aus Log oder einsaetze.txt, kein Webhook dazu
+    var showIncidents = true
     private func pickMap(_ comps: URLComponents?) -> FMSMapSource? {
         if let k = comps?.queryItems?.first(where: { $0.name == "karte" })?.value, let m = maps.first(where: { $0.key == k }) { return m }
         return map
@@ -266,6 +268,9 @@ final class FMSServer {
                       "partie_seit": Int(partieSince), "zeit": Int(now)])
     }
     private func processEvent(_ line: String) {
+        // Mods mit eigenem Einsatzsystem (Fuchsburg: FOXCallManager, Einsätze nur aus dem Log): die Basis-Einsätze des Spiels
+        // aus einsaetze.txt gehören nicht ins FMS (der Entwickler 16.12.); außerdem überschnitten sich sonst die Nummern beider Quellen.
+        if incidentParser != nil || !showIncidents { return }
         let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard f.count >= 2, let t = Double(f[0]) else { return }
         switch f[1] {
@@ -300,7 +305,7 @@ final class FMSServer {
     }
     /// Einsaetze aus dem Spiel-Log (Mod-Profil logIncidents); Zeit = Lesezeitpunkt (das Log hat keine Zeitstempel)
     private func logIncident(_ line: String) {
-        guard let p = incidentParser else { return }
+        guard showIncidents, let p = incidentParser else { return }
         let now = Date().timeIntervalSince1970
         for a in p.feed(line) {
             switch a {
@@ -379,6 +384,7 @@ final class FMSServer {
             "fms": configPath != nil,
             "logFound": log.seen || FileTail.fileID(log.path) != nil,
             "karte": map?.key ?? NSNull(),
+            "einsaetze": showIncidents,
         ]
         return (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
     }
@@ -758,7 +764,7 @@ function dur(s){const d=Math.max(0,Math.floor(Date.now()/1000+skew-s)),m=Math.fl
   return m<60?m+":"+String(d%60).padStart(2,"0"):Math.floor(m/60)+" h "+String(m%60).padStart(2,"0")+" min"}
 function renderEvents(){
   const box=document.getElementById("events"),evs=(last&&last.events)||[];
-  if(!evs.length){box.replaceChildren(el("div","none","Keine offenen Einsätze"));return}
+  if(!evs.length){box.replaceChildren(el("div","none",(last&&last.einsaetze===false)?"Einsätze werden für diese Mod im FMS noch nicht angezeigt (nur Fahrzeugstatus).":"Keine offenen Einsätze"));return}
   box.replaceChildren(...evs.map(e=>{const d=el("div","ev"+(Date.now()/1000+skew-e.since<5?" new":""));
     d.title=e.keyword+(e.message?" – "+e.message:"");d.append(el("b","",e.keyword));
     if(e.message)d.append(el("span","",e.message));d.append(el("time","",dur(e.since)));return d}));
@@ -809,7 +815,8 @@ async function loadMap(){
   try{const r=await fetch(mapApi("api/karte"),{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();
     if(!mapInfo||mapInfo.karte!==j.karte)document.getElementById("mapimg").src=mapApi("karte.png",{karte:j.karte,v:"hq"});
     mapInfo=j;markers=j.marker||[];document.getElementById("tab").classList.add("has");renderMap()}
-  catch(e){}
+  catch(e){mapInfo=null;document.getElementById("tab").classList.remove("has");   // Mod ohne Karte (z. B. Fuchsburg): zurück zur Statusansicht
+    if(document.body.classList.contains("map")){document.body.classList.remove("map");document.getElementById("tab").textContent="Karte";relayout()}}
 }
 function setMode(m){document.body.classList.toggle("map",m);document.getElementById("tab").textContent=m?"Status":"Karte";
   try{localStorage.setItem("fmsKarte",m?"1":"0")}catch(e){}if(m)loadMap();else relayout()}

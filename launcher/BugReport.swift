@@ -31,7 +31,7 @@ enum BugReport {
         if m.mangledMods.isEmpty { t += "Dateinamen ok\n" }
         for (f, b) in m.mangledMods { t += "BESCHÄDIGTE NAMEN in \(f): \(b.prefix(5).joined(separator: ", "))\n" }
         if let a = AssetCheck.missingModels(log: Paths.gameLogfile) {
-            t += "Letztes Spiel: \(a.count)x „Model not found“, z. B. \(a.examples.joined(separator: ", "))\n"
+            t += "Letztes Spiel: \(a.count)x „Model not found“ (davon \(AssetCheck.installMissing(log: Paths.gameLogfile)?.count ?? 0) mit ß/Umlaut-Pfad), z. B. \(a.examples.joined(separator: ", "))\n"
         } else { t += "Letztes Spiel: keine fehlenden Modelle\n" }
         return anonymize(t)
     }

@@ -14,6 +14,10 @@ struct ModProfile {
     var logIncidents: LogIncidentProfile? = nil   // Einsätze aus dem Spiel-Log (Mod mit eigenem Einsatzskript), sonst einsaetze.txt
     var specsMPRel: String? = nil   // Multiplayer-Variante der Einsatzdatei (fp_params_endless_mp.xml), muss bei allen Spielern byte-gleich sein
     var scriptPatches: [ScriptPatch] = []   // lokale Skript-Patches als Overlay (ScriptPatch.swift), Schalter auf der Mods-Seite
+    /// FMS-Fähigkeiten: Einsätze und Karte nur, wo sie verlässlich stimmen (Fuchsburg: Einsatzort/Alarmierung noch nicht
+    /// erfasst – der Entwickler 16.12.: bis dahin keine Einsätze und keine Karte im FMS, nur Fahrzeugstatus; Plan docs/FMS-KARTE.md)
+    var fmsIncidents = true
+    var fmsMap = true
 }
 
 /// Eine Mod, wie der Launcher sie für den Start auflöst (Profil plus Rückfälle).
@@ -48,7 +52,7 @@ enum Mods {
                             specsRel: "Specs/fp_params_endless.xml", directScript: "direct_fuchsburg.txt",
                             multiplayerScript: nil, quickstartScript: nil, dataLayerRel: "1_DATA_FILES",
                             logIncidents: .fox, specsMPRel: "Specs/fp_params_endless_mp.xml",
-                            scriptPatches: [ScriptPatches.fuchsburgLoop]),
+                            scriptPatches: [ScriptPatches.fuchsburgLoop], fmsIncidents: false, fmsMap: false),
     ]
 
     static func profile(for folder: String) -> ModProfile? {

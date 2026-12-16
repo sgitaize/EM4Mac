@@ -3,7 +3,8 @@
 // „stra·enlaterne“), das Spiel fand 316 Modelle nicht (Laternen, Garagen, …). Drei Sicherungen:
 //   1. ModCatalog.verifyExtracted: nach jedem Entpacken muss jede Zip-Datei unter ihrem richtigen Namen da sein, sonst Abbruch.
 //   2. mangledNames: installierte Mods auf typische Reste falscher Dekodierung prüfen (Warnung auf der Mods-Seite).
-//   3. missingModels: nach jedem Spiel das Spiel-Log auf „Model not found“ prüfen (sauberes Bieberfelde: 0) – Warnung auf der Startseite.
+//   3. installMissing: nach jedem Spiel das Spiel-Log auf „Model not found“ mit ß/Umlaut-Pfaden prüfen (sauberes Bieberfelde: 0) –
+//      Warnung auf der Startseite; alle fehlenden Modelle stehen im Fehlerbericht.
 import Foundation
 
 enum AssetCheck {
@@ -24,13 +25,20 @@ enum AssetCheck {
     }
 
     struct Missing: Equatable { var count: Int; var examples: [String] }
+    /// Nur Fälle, die nach Installationsfehler aussehen: Pfad mit Nicht-ASCII-Zeichen (ß, Umlaute, °). Was der Mod selbst
+    /// fehlt (z. B. Fuchsburgs ICE3_Mittelwagen1e.v3o, auch im Original nicht enthalten, unter Windows genauso), ist kein Alarm.
+    static func installMissing(log: String) -> Missing? {
+        guard let all = missingModels(log: log, filter: { $0.unicodeScalars.contains { $0.value > 127 } }) else { return nil }
+        return all
+    }
     /// „!Model not found: mod:…“ im Spiel-Log (Latin-1). nil = keine.
-    static func missingModels(log: String) -> Missing? {
+    static func missingModels(log: String, filter: (String) -> Bool = { _ in true }) -> Missing? {
         guard let d = FileManager.default.contents(atPath: log), let s = String(data: d, encoding: .isoLatin1) else { return nil }
         var n = 0; var ex: [String] = []
         for line in s.split(whereSeparator: \.isNewline) where line.contains("Model not found:") {
             n += 1
             let p = String(line[line.range(of: "Model not found:")!.upperBound...]).trimmingCharacters(in: .whitespaces)
+            guard filter(p) else { n -= 1; continue }
             if ex.count < 5, !ex.contains(p) { ex.append(p) }
         }
         return n == 0 ? nil : Missing(count: n, examples: ex)

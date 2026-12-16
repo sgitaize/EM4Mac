@@ -95,7 +95,9 @@ struct LauncherConfig: Codable {
     var haEvents = FMSEventKind.defaults
     var fpsCap = 60                  // HLE_FPS_CAP: 30/40/50/60, 0 = unbegrenzt
     var bgFps = 15                   // HLE_BG_FPS ohne Fokus/minimiert, 0 = aus
-    var specs: SpecsSettings? = nil  // nil = Original
+    var specs: SpecsSettings? = nil  // nur noch zum Einlesen alter launcher.json (bis 16.12.2026 galt EIN Satz für alle Mods)
+    /// Einsatzregler je Mod (Schlüssel: Ordnername in Großbuchstaben); fehlt = Original der Mod
+    var specsByMod: [String: SpecsSettings] = [:]
     /// Update-Quelle: GitHub-Repo "owner/name" (Releases, docs/UPDATER.md) oder eine ganze API-URL (http/https, z. B. ein Spiegel
     /// oder ein lokaler Testserver), leer = Standard. Forks tragen hier ihr eigenes Repo ein.
     var updateRepo = LauncherConfig.defaultUpdateRepo
@@ -127,6 +129,10 @@ struct LauncherConfig: Codable {
         fpsCap = try c.decodeIfPresent(Int.self, forKey: .fpsCap) ?? def.fpsCap
         bgFps = try c.decodeIfPresent(Int.self, forKey: .bgFps) ?? def.bgFps
         specs = try c.decodeIfPresent(SpecsSettings.self, forKey: .specs)
+        specsByMod = try c.decodeIfPresent([String: SpecsSettings].self, forKey: .specsByMod) ?? [:]
+        // Übernahme: der alte gemeinsame Satz stammte von Bieberfelde (einzige Mod mit Einsatzreglern bis 1.0) –
+        // er hatte fälschlich auch Fuchsburg verändert (Basis-Einsätze alle ~39 s statt ≥ 70 s)
+        if let old = specs { if specsByMod.isEmpty { specsByMod["BFEMP"] = old }; specs = nil }
         updateRepo = try c.decodeIfPresent(String.self, forKey: .updateRepo) ?? def.updateRepo
         modCatalogEnabled = try c.decodeIfPresent(Bool.self, forKey: .modCatalogEnabled) ?? def.modCatalogEnabled
         modCatalogURL = try c.decodeIfPresent(String.self, forKey: .modCatalogURL) ?? def.modCatalogURL
@@ -136,7 +142,7 @@ struct LauncherConfig: Codable {
         scriptPatchesOff = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOff) ?? def.scriptPatchesOff
         scriptPatchesOn = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOn) ?? def.scriptPatchesOn
     }
-    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, haWebhookURL, haEvents, fpsCap, bgFps, specs, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn }
+    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, haWebhookURL, haEvents, fpsCap, bgFps, specs, specsByMod, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn }
 
     static func load() -> LauncherConfig {
         guard let d = FileManager.default.contents(atPath: Paths.launcherJSON),

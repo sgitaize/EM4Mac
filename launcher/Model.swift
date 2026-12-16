@@ -60,6 +60,11 @@ final class Model: ObservableObject {
     // Einsaetze
     @Published var specsOriginal: SpecsOriginal?
     @Published var specs = SpecsSettings()
+    /// gespeicherte Einsatzregler der aktiven Mod (nil = Original)
+    var modSpecs: SpecsSettings? {
+        get { activeMod.isBase ? nil : cfg.specsByMod[activeMod.folder.uppercased()] }
+        set { guard !activeMod.isBase else { return }; cfg.specsByMod[activeMod.folder.uppercased()] = newValue }
+    }
     @Published var specsMessage = ""
     /// Multiplayer: Kontext (Mod, Version, Einsatzliste, _mp-Datei); nil = Mod ohne Profil/_mp-Datei
     @Published var mpContext: MPContext?
@@ -107,7 +112,7 @@ final class Model: ObservableObject {
         mods = Mods.discover()
         activeMod = Mods.resolve(Paths.mod)
         specsOriginal = activeMod.hasSpecs ? Specs.loadOriginal() : nil
-        if let o = specsOriginal { specs = cfg.specs ?? Specs.defaults(o) } else { specs = SpecsSettings() }
+        if let o = specsOriginal { specs = modSpecs ?? Specs.defaults(o) } else { specs = SpecsSettings() }
         specsMessage = ""
         mpContext = MPContext.active(activeMod, sp: specsOriginal)
         mpMessage = ""; mpInput = ""
@@ -172,10 +177,11 @@ final class Model: ObservableObject {
 
         // Einsatz-Overlay aus dem Original neu ableiten (greift bei Mod-Updates)
         activeMod = Mods.resolve(Paths.mod)
-        if let o = specsOriginal, hasSpecs, cfg.specs != nil { _ = try? Specs.writeOverlay(o, cfg.specs!) }
+        // ohne eigene Einstellungen dieser Mod: Overlay weg (vorher blieb ein altes liegen – z. B. Bieberfelde-Werte bei Fuchsburg)
+        if let o = specsOriginal, hasSpecs, let sp = modSpecs { _ = try? Specs.writeOverlay(o, sp) } else { Specs.removeOverlay() }
         // MP-Overlay (fp_params_endless_mp.xml) aus denselben Einstellungen: bei Host und Mitspieler byte-gleich, sonst CONTENTMISMATCH
         mpContext = MPContext.active(activeMod, sp: specsOriginal)
-        if let c = mpContext { MPConfig.writeOverlay(c, cfg.specs) } else { MPConfig.removeOverlay() }
+        if let c = mpContext { MPConfig.writeOverlay(c, modSpecs) } else { MPConfig.removeOverlay() }
         // Skript-Patches (Fuchsburg-Leistungs-Patch): Overlay aus dem Original neu erzeugen bzw. entfernen
         let patchNote = ScriptPatches.syncActive(activeMod, off: cfg.scriptPatchesOff, on: cfg.scriptPatchesOn)
 
@@ -243,7 +249,7 @@ final class Model: ObservableObject {
         // „Spiel beenden“ im Launcher = SIGTERM: das Spiel endet dann mit 143 (128 + 15, geordnet) oder 15 (ältere Spiele)
         let byUs = terminating && (code == 143 || code == SIGTERM)
         running = false; process = nil; gamePid = 0; terminating = false
-        missingAssets = AssetCheck.missingModels(log: Paths.gameLogfile); missingAssetsMod = modLabel ?? "Grundspiel"
+        missingAssets = AssetCheck.installMissing(log: Paths.gameLogfile); missingAssetsMod = modLabel ?? "Grundspiel"
         status = code == 0 || byUs ? "Spiel beendet." : "Spiel beendet (Code \(code)). Log: \(Paths.logFile)"
         loadGameSettings()
         music.play()
@@ -290,7 +296,8 @@ final class Model: ObservableObject {
         let s = FMSServer(port: port, password: cfg.fmsPassword, configPath: activeMod.fmsConfig, logPath: Paths.gameLogfile,
                           eventsPath: Paths.fmsEvents, langDirs: Paths.langDirs,
                           logIncidents: activeMod.logIncidents.flatMap { LogIncidentParser(profile: $0, modDir: Mods.modsDir + "/" + activeMod.folder) })
-        s.maps = FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
+        s.maps = activeMod.profile?.fmsMap == false ? [] : FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
+        s.showIncidents = activeMod.profile?.fmsIncidents ?? true
         s.markers = FMSMarkerStore(path: Paths.user + "/fms-marker.json")
         s.mapCacheDir = Paths.user + "/fms-karten"
         s.ffmpeg = Paths.ffmpeg
@@ -355,14 +362,14 @@ final class Model: ObservableObject {
         if !specs.enabled.values.contains(true) { specsMessage = "Mindestens eine Einsatzart muss aktiv sein."; return }
         do {
             let wrote = try Specs.writeOverlay(o, specs)
-            cfg.specs = specs
+            modSpecs = specs
             if let c = mpContext { MPConfig.writeOverlay(c, specs) }
             specsMessage = wrote ? "Gespeichert (Overlay geschrieben)." : "Entspricht dem Original, Overlay entfernt."
         } catch { specsMessage = "Fehler: \(error.localizedDescription)" }
     }
     // MARK: Multiplayer-Code
     /// Einstellungen, die beim naechsten Spielstart gelten (gespeichert), sonst Standard
-    var savedSpecs: SpecsSettings? { cfg.specs ?? specsOriginal.map { Specs.defaults($0) } }
+    var savedSpecs: SpecsSettings? { modSpecs ?? specsOriginal.map { Specs.defaults($0) } }
     var mpCode: String? { mpContext.flatMap { c in savedSpecs.map { MPConfig.encode(c, $0) } } }
     var mpFingerprint: String? { mpContext.flatMap { c in savedSpecs.map { MPConfig.mpFile(c, $0).fingerprint } } }
     var specsUnsaved: Bool {
@@ -385,7 +392,7 @@ final class Model: ObservableObject {
         Specs.removeOverlay()
         MPConfig.removeOverlay()
         specsDefaults()
-        cfg.specs = nil
+        modSpecs = nil
         specsMessage = "Zurückgesetzt, Overlay gelöscht."
     }
 
