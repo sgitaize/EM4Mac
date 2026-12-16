@@ -161,7 +161,7 @@ struct InfoView: View {
                     Text(Updater.appPath).font(.system(size: 11)).foregroundColor(Theme.faint).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 }
             }
-            Hint("Nicht verbunden mit den Rechteinhabern von Emergency 4 oder den Mod-Teams. Spiel und Mods bringen Sie selbst mit.")
+            Hint("Nicht verbunden mit den Rechteinhabern von Emergency 4 oder den Mod-Teams. Spiel und Mods bringst du selbst mit.")
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     Text("Danke an EmergencyX:").font(.system(size: 12, weight: .semibold)).foregroundColor(Theme.dim)
@@ -233,7 +233,7 @@ struct InfoView: View {
                     if r.assetURL == nil { Hint("Dieses Release enthält kein Update-Paket.", color: Theme.warn) }
                 }
                 if r.assetIsKit {
-                    Hint("Dieses Update enthält keinen Spielcode: Die App wird beim Installieren auf Ihrem Mac aus Ihrem Spiel neu gebaut. Mit dem Zwischenspeicher vom letzten Bau dauert das wenige Minuten, sonst 10–40 Minuten. Die bisherige Version bleibt als Rückfall erhalten.")
+                    Hint("Dieses Update enthält keinen Spielcode: Die App wird beim Installieren auf deinem Mac aus deinem Spiel neu gebaut. Mit dem Zwischenspeicher vom letzten Bau dauert das wenige Minuten, sonst 10–40 Minuten. Die bisherige Version bleibt als Rückfall erhalten.")
                 }
             }
         }

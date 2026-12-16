@@ -209,7 +209,7 @@ final class Model: ObservableObject {
         guard let dir = gameDir else { return }
         let p = NSOpenPanel()
         p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = false
-        p.message = "Datei mit der Em4.exe 1.3f wählen (die Sie selbst bereitgestellt haben)"
+        p.message = "Datei mit der Em4.exe 1.3f wählen (die du selbst bereitgestellt hast)"
         p.prompt = "Übernehmen"
         p.directoryURL = Paths.home.appendingPathComponent("Downloads")
         guard p.runModal() == .OK, let src = p.url else { return }

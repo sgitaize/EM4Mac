@@ -136,13 +136,13 @@ struct WelcomeView: View {
     @ObservedObject var m: Model
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading("Willkommen", "Aus Ihrer eigenen Kopie von Emergency 4 Deluxe wird auf diesem Mac eine native App gebaut, die ohne Windows-Emulation läuft.")
+            Heading("Willkommen", "Aus deiner eigenen Kopie von Emergency 4 Deluxe wird auf diesem Mac eine native App gebaut, die ohne Windows-Emulation läuft.")
             VStack(alignment: .leading, spacing: 11) {
-                Bullet(icon: "opticaldisc", color: Style.accent, text: "Benötigt wird Ihre eigene Kopie von Emergency 4 Deluxe mit der Em4.exe 1.3f. Haben Sie die Steam-Version, zeigt das Setup im nächsten Schritt, wie Sie zur 1.3f kommen.")
-                Bullet(icon: "puzzlepiece.extension", color: Style.accent, text: "Mods sind optional: Im Launcher unter „Mods“ installieren Sie sie aus dem Katalog von EmergencyX oder fügen eine selbst geladene Mod hinzu.")
+                Bullet(icon: "opticaldisc", color: Style.accent, text: "Du brauchst deine eigene Kopie von Emergency 4 Deluxe mit der Em4.exe 1.3f. Hast du die Steam-Version, zeigt dir das Setup im nächsten Schritt, wie du zur 1.3f kommst.")
+                Bullet(icon: "puzzlepiece.extension", color: Style.accent, text: "Mods sind optional: Im Launcher unter „Mods“ installierst du sie aus dem Katalog von EmergencyX oder fügst eine selbst geladene Mod hinzu.")
                 Bullet(icon: "lock.shield", color: Style.okColor, text: "Dieser Installer enthält weder das Spiel noch Spielcode. Er bringt nur eigenen Code und freie Bibliotheken mit.")
-                Bullet(icon: "hammer", color: Style.accent, text: "Die App wird erst jetzt auf Ihrem Mac aus Ihren Spieldateien gebaut. Das dauert je nach Mac 10 bis 40 Minuten.")
-                Bullet(icon: "person.fill", color: Style.warnColor, text: "Es entsteht nichts zur Weitergabe. Die gebaute App ist nur für Ihren eigenen Gebrauch.")
+                Bullet(icon: "hammer", color: Style.accent, text: "Die App wird erst jetzt auf deinem Mac aus deinen Spieldateien gebaut. Das dauert je nach Mac 10 bis 40 Minuten.")
+                Bullet(icon: "person.fill", color: Style.warnColor, text: "Es entsteht nichts zur Weitergabe. Die gebaute App ist nur für deinen eigenen Gebrauch.")
             }
             if let p = m.kitProblem {
                 Text(p).font(.system(size: 12)).foregroundColor(Style.failColor).padding(.top, 14)
@@ -156,7 +156,7 @@ struct GameView: View {
     @ObservedObject var m: Model
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Heading("Spielordner wählen", "Wählen Sie den Ordner, in dem Emergency 4 Deluxe liegt (dort, wo Em4.exe steht).")
+            Heading("Spielordner wählen", "Wähle den Ordner, in dem Emergency 4 Deluxe liegt (dort, wo Em4.exe steht).")
             HStack {
                 Image(systemName: "folder").foregroundColor(.secondary)
                 Text(m.gameDir?.path ?? "Noch kein Ordner gewählt")
@@ -217,7 +217,7 @@ struct ExeHelpSheet: View {
                     if showGuide {
                         Text("""
                         1. Auf einem eigenen Windows-PC den EM4 Memory Patcher laden (Link unten).
-                        2. EM4P.exe als Administrator starten und die Em4.exe Ihres Spielordners auswählen.
+                        2. EM4P.exe als Administrator starten und die Em4.exe deines Spielordners auswählen.
                         3. Bei der Frage nach der Steam-Version „Ja“ wählen, die Deluxe-Edition auswählen und die Sicherung bestätigen.
                         4. Danach den ganzen Spielordner auf den Mac kopieren und hier erneut auswählen.
                         """).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
@@ -228,7 +228,7 @@ struct ExeHelpSheet: View {
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("2. Ich habe die Datei schon").font(.system(size: 13, weight: .semibold))
-                    Text("Wählen Sie die Datei mit der Em4.exe 1.3f, die Sie selbst bereitgestellt haben. Das Setup prüft sie und legt sie als Em4.exe in den Spielordner. Die bisherige Em4.exe wird als Em4-backup.exe gesichert (eine vorhandene Sicherung wird nie überschrieben).")
+                    Text("Wähle die Datei mit der Em4.exe 1.3f, die du selbst bereitgestellt hast. Das Setup prüft sie und legt sie als Em4.exe in den Spielordner. Die bisherige Em4.exe wird als Em4-backup.exe gesichert (eine vorhandene Sicherung wird nie überschrieben).")
                         .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
                     Button("Datei wählen …") { m.chooseExeFile() }
                     if let msg = m.exeMessage, !msg.ok {
@@ -275,12 +275,12 @@ struct DataNote: View {
         VStack(alignment: .leading, spacing: 5) {
             Label("Der Data-Ordner ist nicht im Originalzustand", systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
-            Text("Dateien in Data wurden geändert (\(who)). Dann sieht auch das Grundspiel ohne Mod diese Dateien. EM4Mac ändert den Data-Ordner nie selbst. So stellen Sie den Originalzustand wieder her:")
+            Text("Dateien in Data wurden geändert (\(who)). Dann sieht auch das Grundspiel ohne Mod diese Dateien. EM4Mac ändert den Data-Ordner nie selbst. So stellst du den Originalzustand wieder her:")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             Text("• Steam (Windows): Emergency 4 → Eigenschaften → Installierte Dateien → „Spieldateien auf Fehler überprüfen“, danach den Ordner neu kopieren\n• den Deinstaller der Mod unter Windows ausführen\n• eine frische Kopie des Spielordners verwenden")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             HStack {
-                Text("Sie können trotzdem weitermachen. Mods brauchen die Kopie in Data nicht: EM4Mac blendet ihre Dateien beim Start selbst ein.")
+                Text("Du kannst trotzdem weitermachen. Mods brauchen die Kopie in Data nicht: EM4Mac blendet ihre Dateien beim Start selbst ein.")
                     .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 Button("Liste zeigen") { m.showDataList() }.controlSize(.small)
@@ -379,7 +379,7 @@ struct RequirementsView: View {
                         .disabled(m.waitingForCLT)
                     if m.waitingForCLT { ProgressView().controlSize(.small) }
                 }.padding(.top, 16)
-                Text("Es öffnet sich ein Fenster von macOS, in dem Sie die Installation bestätigen. Danach geht es hier automatisch weiter.")
+                Text("Es öffnet sich ein Fenster von macOS, in dem du die Installation bestätigst. Danach geht es hier automatisch weiter.")
                     .font(.system(size: 11)).foregroundColor(.secondary).padding(.top, 6)
             }
             Button("Erneut prüfen") { m.refreshRequirements() }.padding(.top, 16)
@@ -399,7 +399,7 @@ struct TargetView: View {
             }
             .pickerStyle(.radioGroup).onChange(of: m.useUserApps) { _ in m.refreshExisting() }
             if !m.systemAppsWritable {
-                Text("In /Applications darf mit Ihrem Benutzerkonto nicht geschrieben werden. Die App kommt deshalb nach ~/Applications.")
+                Text("In /Applications darf mit deinem Benutzerkonto nicht geschrieben werden. Die App kommt deshalb nach ~/Applications.")
                     .font(.system(size: 12)).foregroundColor(.secondary).padding(.top, 6)
             }
             HStack(spacing: 8) {
@@ -422,7 +422,7 @@ struct TargetView: View {
                         .font(.system(size: 12)).foregroundColor(.secondary)
                 }.padding(.top, 10)
             }
-            Text("Beim Bauen merkt sich das Setup Ihren Spielordner. Spielstände und Einstellungen liegen in ~/Library/Application Support/em4-recomp.")
+            Text("Beim Bauen merkt sich das Setup deinen Spielordner. Spielstände und Einstellungen liegen in ~/Library/Application Support/em4-recomp.")
                 .font(.system(size: 12)).foregroundColor(.secondary).padding(.top, 14)
             Spacer()
         }
@@ -441,7 +441,7 @@ struct BuildView: View {
                     Text(msg).font(.system(size: 14)).fixedSize(horizontal: false, vertical: true)
                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Style.failColor.opacity(0.1)))
-                Text("Mit „Log anzeigen“ öffnen Sie die vollständige Protokolldatei. „Erneut versuchen“ startet den Bau noch einmal.")
+                Text("Mit „Log anzeigen“ öffnest du die vollständige Protokolldatei. „Erneut versuchen“ startet den Bau noch einmal.")
                     .font(.system(size: 12)).foregroundColor(.secondary).padding(.top, 10)
             case .cancelled:
                 Heading("Abgebrochen", "Das Bauen wurde beendet. Die bisherige App am Zielort blieb unverändert.")
@@ -506,13 +506,13 @@ struct DoneView: View {
             }.padding(.bottom, 16)
             VStack(alignment: .leading, spacing: 11) {
                 Bullet(icon: "shield.lefthalf.filled", color: Style.warnColor,
-                       text: "Gatekeeper: Die App ist nur ad hoc signiert. Falls macOS beim ersten Start meldet, sie könne nicht geprüft werden, öffnen Sie sie per Rechtsklick → Öffnen oder unter Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.")
+                       text: "Gatekeeper: Die App ist auf deinem Mac gebaut und ad hoc signiert. Falls macOS beim ersten Start trotzdem meldet, sie könne nicht geprüft werden: Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“.")
                 Bullet(icon: "network", color: Style.accent,
-                       text: "Lokales Netzwerk: Für Mehrspieler fragt macOS beim ersten Start nach dem Zugriff auf das lokale Netzwerk. Erlauben Sie es, sonst findet das Spiel keine Mitspieler.")
+                       text: "Lokales Netzwerk: Für Mehrspieler fragt macOS beim ersten Start nach dem Zugriff auf das lokale Netzwerk. Erlaube es, sonst findet das Spiel keine Mitspieler.")
                 Bullet(icon: "folder", color: Style.accent,
                        text: "Spielstände und Einstellungen: ~/Library/Application Support/em4-recomp. Logs: ~/Library/Logs/em4-recomp.")
                 Bullet(icon: "hand.raised", color: Style.okColor,
-                       text: "Bitte die App nicht weitergeben. Sie enthält Teile Ihrer Spieldateien in übersetzter Form.")
+                       text: "Bitte die App nicht weitergeben. Sie enthält Teile deiner Spieldateien in übersetzter Form.")
                 if let n = m.oldAppNote {
                     Bullet(icon: "shippingbox", color: Style.accent,
                            text: n + " Dock-Symbol der alten App entfernen und EM4Mac neu ins Dock ziehen; macOS fragt für die neue App einmal neu nach dem lokalen Netzwerk.")

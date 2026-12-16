@@ -22,7 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard let m = model, m.needsConfirmQuit else { return .terminateNow }
         let a = NSAlert()
         a.messageText = "Das Bauen läuft noch"
-        a.informativeText = "Wenn Sie das Setup jetzt beenden, wird das Bauen abgebrochen. Beim nächsten Mal beginnt es von vorn."
+        a.informativeText = "Wenn du das Setup jetzt beendest, wird das Bauen abgebrochen. Beim nächsten Mal beginnt es von vorn."
         a.addButton(withTitle: "Weiter bauen"); a.addButton(withTitle: "Abbrechen und beenden")
         if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
         m.cancel()

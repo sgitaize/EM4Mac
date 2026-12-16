@@ -3,7 +3,7 @@ EM4Mac – Emergency 4 nativ auf dem Mac (Installer)
 
 Was das ist
   Das Paket EM4Mac-Installer.pkg enthält kein Spiel und keinen Spielcode. Es installiert
-  nur das Programm "EM4Mac Setup". Dieses baut auf Ihrem Mac aus Ihrer eigenen Kopie von
+  nur das Programm "EM4Mac Setup". Dieses baut auf deinem Mac aus deiner eigenen Kopie von
   Emergency 4 Deluxe (Version 1.3f) die native App "EM4Mac" für Apple Silicon. Mods sind
   optional und werden im Launcher installiert und gewählt (siehe unten).
   Die gebaute App ist nur für den eigenen Gebrauch und darf nicht weitergegeben werden.
@@ -34,7 +34,7 @@ Gatekeeper (unsigniertes Paket)
   1. Im Dialog "Fertig" klicken (nicht "In den Papierkorb legen").
   2. Systemeinstellungen > Datenschutz & Sicherheit öffnen, ganz nach unten scrollen.
   3. Bei der Meldung zu "EM4Mac-Installer.pkg" auf "Dennoch öffnen" klicken und bestätigen.
-  Die gebaute App "EM4Mac" entsteht auf Ihrem Mac und startet ohne diese Rückfrage. Für
+  Die gebaute App "EM4Mac" entsteht auf deinem Mac und startet ohne diese Rückfrage. Für
   Mehrspieler fragt macOS beim ersten Start nach dem Zugriff auf das lokale Netzwerk: bitte
   erlauben.
 
