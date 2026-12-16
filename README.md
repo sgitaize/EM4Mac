@@ -30,7 +30,7 @@ und ohne Windows-VM. Das Spielprogramm wird auf deinem eigenen Mac aus deiner ei
 | **Arbeitsspeicher** | mindestens 8 GB, 16 GB empfohlen (das einmalige Bauen braucht bis zu 7 GB) |
 | **Speicherplatz** | mindestens 5 GB frei für den Bau, dazu der Spielordner (~3 GB) und je Mod ~1–2 GB |
 | **Xcode Command Line Tools** | zum Übersetzen auf deinem Mac. Das Setup prüft das und installiert sie auf Knopfdruck (`xcode-select --install`). Das volle Xcode ist nicht nötig. |
-| **Das Spiel** | ein vollständiger Spielordner von **EMERGENCY 4 Deluxe** mit der **Em4.exe in Version 1.3f** (siehe unten) |
+| **Das Spiel** | ein vollständiger Spielordner von **EMERGENCY 4 Deluxe** mit der **Em4.exe in Version 1.3f** (siehe unten; Steam-Käufer: [Memory Patcher](#steam-version-em4exe-13f-über-den-em4-memory-patcher)) |
 | **Internet** | nur für die Command Line Tools, Updates und – wenn du willst – Mods aus EmergencyX |
 
 ### Das Spiel: welche Version?
@@ -65,6 +65,17 @@ steamcmd +@sSteamCmdForcePlatformType windows \
 Damit hast du den kompletten, originalen Spielordner – **aber mit der Steam-`Em4.exe`, die EM4Mac nicht unterstützt** (siehe
 oben). **Steam allein reicht für EM4Mac also nicht:** Du brauchst zusätzlich die `Em4.exe` 1.3f aus einer Nicht-Steam-Ausgabe
 von EMERGENCY 4 Deluxe, z. B. der DVD.
+
+### Steam-Version: Em4.exe 1.3f über den EM4 Memory Patcher
+
+Viele Spieler der Community nutzen unter Windows den
+[EM4 Memory Patcher](https://github.com/annabelsandford/em4_mem_patch) (ein eigenständiges Community-Werkzeug, nicht Teil von
+EM4Mac). Wählt man dort „Steam-Version: Ja“, ersetzt er die `Em4.exe` der Steam-Installation durch die Version 1.3f. EM4Mac
+erkennt diese Exe. Danach den Spielordner vom Windows-PC auf den Mac kopieren.
+
+> **Hinweis:** Die Nutzung des Patchers erfolgt auf eigene Verantwortung. EM4Mac liefert keine `Em4.exe`, lädt keine herunter
+> und steht in keiner Verbindung zum Patcher oder seiner Autorin. Ob die Nutzung in deinem Land und für deine Kopie des Spiels
+> zulässig ist, musst du selbst prüfen; ich übernehme dafür keine Gewähr und keine Haftung. Der Patcher läuft nur unter Windows.
 
 Andere Wege, den Spielordner auf den Mac zu bringen: von einem Windows-PC kopieren (USB-Stick, Netzwerk) oder von einer
 vorhandenen Installation einer Nicht-Steam-Ausgabe. Wohin der Ordner kommt, ist egal; Standard ist `~/Games/Emergency4`.
@@ -197,7 +208,9 @@ es gelten deren Nutzungsbestimmungen.
 - Das Repo und die Releases enthalten **nichts vom Spiel**: keine Spieldateien, keinen übersetzten Spielcode, keine fertige
   Spiel-App. Der Lift und der Bau laufen auf deinem Mac, aus deiner eigenen, rechtmäßig erworbenen Kopie.
   Die gebaute App ist nur für den eigenen Gebrauch und darf nicht weitergegeben werden.
-- Kein Kopierschutz wird umgangen: Die Steam-Version der Em4.exe (mit Kopierschutz) wird erkannt und nicht unterstützt.
+- EM4Mac selbst umgeht keinen Kopierschutz: Die Steam-Version der Em4.exe (mit Kopierschutz) wird erkannt und nicht
+  verarbeitet. EM4Mac enthält, verteilt und lädt keine Em4.exe. Der Hinweis auf den EM4 Memory Patcher ist ein Verweis auf ein
+  fremdes Werkzeug, dessen Nutzung in der Verantwortung des Nutzers liegt.
 - Die Dateien unter `src/` ersetzen einzelne Spielfunktionen durch eigene Implementierungen, damit das Spiel auf dem Mac
   läuft (Leistung, Fehlerbehebung, Mac-Anbindung). Sie funktionieren nur zusammen mit dem Original.
 
