@@ -29,6 +29,9 @@ final class Model: ObservableObject {
     @Published var hasMod = false
     @Published var checking = false
     @Published var steamFound = false
+    /// Dialog „Em4.exe nicht als 1.3f erkannt“ (nach der Ordnerprüfung) und letzte Meldung des Datei-Austauschs
+    @Published var exeHelp = false
+    @Published var exeMessage: (ok: Bool, text: String)?
     let required: [HashEntry]
     // Data-Ordner im Originalzustand? Nur Hinweis, blockiert nichts
     let dataList: [DataEntry]
@@ -141,7 +144,7 @@ final class Model: ObservableObject {
         hasMod = ((try? fm.contentsOfDirectory(atPath: modsDir.path)) ?? []).contains {
             fm.fileExists(atPath: modsDir.appendingPathComponent($0).appendingPathComponent("e4mod.info").path)
         }
-        steamFound = false
+        steamFound = false; exeHelp = false
         checks = required.map { FileCheck(entry: $0) }
         checking = true
         let req = required, steam = steamHashes, codes = codeHashes
@@ -193,7 +196,36 @@ final class Model: ObservableObject {
         if s == .steam { steamFound = true }
     }
     private func finishChecking(_ dir: URL) {
-        if gameDir == dir { checking = false }
+        guard gameDir == dir else { return }
+        checking = false
+        if let e = checks.first(where: { $0.entry.file == "Em4.exe" }), [.steam, .wrong, .missing].contains(e.state) { exeHelp = true }
+    }
+
+    static let patcherRepo = URL(string: "https://github.com/annabelsandford/em4_mem_patch")!
+    func openPatcherRepo() { NSWorkspace.shared.open(Model.patcherRepo) }
+
+    /// „Ich habe die Datei schon“: Datei wählen, prüfen, als Em4.exe übernehmen (adoptEm4Exe). Lädt nichts herunter.
+    func chooseExeFile() {
+        guard let dir = gameDir else { return }
+        let p = NSOpenPanel()
+        p.canChooseFiles = true; p.canChooseDirectories = false; p.allowsMultipleSelection = false
+        p.message = "Datei mit der Em4.exe 1.3f wählen (die Sie selbst bereitgestellt haben)"
+        p.prompt = "Übernehmen"
+        p.directoryURL = Paths.home.appendingPathComponent("Downloads")
+        guard p.runModal() == .OK, let src = p.url else { return }
+        let fileHashes = Set(required.filter { $0.file == "Em4.exe" }.map { $0.sha })
+        let r = adoptEm4Exe(source: src, gameDir: dir, fileHashes: fileHashes, codeHashes: codeHashes)
+        switch r {
+        case .alreadyOK: exeMessage = (true, "Die Em4.exe im Spielordner ist schon die Version 1.3f – nichts geändert.")
+        case .replaced(let b):
+            exeMessage = (true, "Em4.exe übernommen." + (b.map { " Die bisherige Datei liegt als \($0) im Spielordner." } ?? " Eine Sicherung der bisherigen Datei lag schon als Em4-backup.exe vor."))
+        case .notPE: exeMessage = (false, "Die gewählte Datei ist kein Windows-Programm. Am Spielordner wurde nichts geändert.")
+        case .wrongCode: exeMessage = (false, "Die gewählte Datei ist nicht die Em4.exe 1.3f. Am Spielordner wurde nichts geändert.")
+        case .failed(let t): exeMessage = (false, t)
+        }
+        NSLog("EM4Mac Setup: Em4.exe übernehmen aus %@: %@", src.path, String(describing: r))
+        if case .replaced = r { exeHelp = false; setGameDir(dir) }
+        if case .alreadyOK = r { exeHelp = false }
     }
 
     // MARK: Voraussetzungen

@@ -103,6 +103,69 @@ func codeHash(of url: URL) -> String? {
     return h.finalize().map { String(format: "%02x", $0) }.joined()
 }
 
+/// Ergebnis von adoptEm4Exe (Setup-Dialog „Em4.exe nicht erkannt“ › „Ich habe die Datei schon“)
+enum ExeAdoptResult: Equatable {
+    case alreadyOK                  // Em4.exe im Spielordner ist schon 1.3f – nichts geändert
+    case replaced(backup: String?)  // ausgetauscht; alte Em4.exe liegt unter diesem Namen (nil: es gab keine / identische Kopie existierte)
+    case notPE                      // Datei ist kein Windows-Programm (MZ fehlt) – nichts angefasst
+    case wrongCode                  // Windows-Programm, aber nicht die Em4.exe 1.3f – nichts angefasst
+    case failed(String)             // Dateifehler; Spielordner so weit möglich wiederhergestellt
+}
+
+/// Eine vom Nutzer selbst bereitgestellte Datei als Em4.exe in den Spielordner legen. Lädt nichts herunter und liefert nichts
+/// mit – arbeitet nur mit der lokal ausgewählten Datei. Reihenfolge: Ziel schon 1.3f ⇒ nichts tun; Quelle prüfen (MZ + Code-Hash
+/// der 1.3f), sonst nichts anfassen; alte Em4.exe sichern: Em4-backup.exe, aber eine vorhandene Em4-backup.exe nie überschreiben
+/// (dann Em4-backup-<Zeit>.exe; ist die alte mit Em4-backup.exe identisch, genügt die vorhandene Sicherung); Quelle kopieren.
+func adoptEm4Exe(source: URL, gameDir: URL, fileHashes: Set<String>, codeHashes: Set<String>, now: Date = Date()) -> ExeAdoptResult {
+    let fm = FileManager.default
+    let exe = gameDir.appendingPathComponent("Em4.exe")
+    func is13f(_ u: URL) -> Bool {
+        if let h = sha256(of: u), fileHashes.contains(h) { return true }
+        if let c = codeHash(of: u), codeHashes.contains(c) { return true }
+        return false
+    }
+    if fm.fileExists(atPath: exe.path), is13f(exe) { return .alreadyOK }
+    guard let fh = try? FileHandle(forReadingFrom: source) else { return .failed("Datei nicht lesbar: \(source.path)") }
+    let head = (try? fh.read(upToCount: 2)) ?? nil
+    try? fh.close()
+    guard head == Data([0x4D, 0x5A]) else { return .notPE }
+    guard is13f(source) else { return .wrongCode }
+
+    var backupName: String?
+    if fm.fileExists(atPath: exe.path) {
+        let bak = gameDir.appendingPathComponent("Em4-backup.exe")
+        do {
+            if !fm.fileExists(atPath: bak.path) {
+                try fm.moveItem(at: exe, to: bak); backupName = bak.lastPathComponent
+            } else if sha256(of: exe) != nil, sha256(of: exe) == sha256(of: bak) {
+                try fm.removeItem(at: exe)                       // identische Sicherung existiert schon
+            } else {
+                let f = DateFormatter(); f.dateFormat = "yyyyMMdd-HHmmss"; f.locale = Locale(identifier: "en_US_POSIX")
+                var alt = gameDir.appendingPathComponent("Em4-backup-\(f.string(from: now)).exe"); var n = 2
+                while fm.fileExists(atPath: alt.path) { alt = gameDir.appendingPathComponent("Em4-backup-\(f.string(from: now))-\(n).exe"); n += 1 }
+                try fm.moveItem(at: exe, to: alt); backupName = alt.lastPathComponent
+            }
+        } catch { return .failed("Sicherung der alten Em4.exe fehlgeschlagen: \(error.localizedDescription)") }
+    }
+    // erst in eine Hilfsdatei im Spielordner kopieren, dann umbenennen – nie eine halbe Em4.exe
+    let tmp = gameDir.appendingPathComponent(".Em4.exe.em4mac-neu")
+    do {
+        try? fm.removeItem(at: tmp)
+        try fm.copyItem(at: source, to: tmp)
+        try fm.moveItem(at: tmp, to: exe)
+    } catch {
+        try? fm.removeItem(at: tmp)
+        if !fm.fileExists(atPath: exe.path) {
+            if let b = backupName { try? fm.moveItem(at: gameDir.appendingPathComponent(b), to: exe) }
+            else if fm.fileExists(atPath: gameDir.appendingPathComponent("Em4-backup.exe").path) {
+                try? fm.copyItem(at: gameDir.appendingPathComponent("Em4-backup.exe"), to: exe)   // identische Sicherung zurück
+            }
+        }
+        return .failed("Kopieren fehlgeschlagen: \(error.localizedDescription)")
+    }
+    return .replaced(backup: backupName)
+}
+
 // MARK: - Spielordner-Prüfung
 
 enum FileState: Equatable { case pending, checking, ok, missing, wrong, steam }

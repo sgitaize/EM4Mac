@@ -174,15 +174,73 @@ struct GameView: View {
                     if m.hasData && !m.dataList.isEmpty { DataRow(m: m) }
                     InfoRow(ok: m.hasMod, title: "Mods (optional, Ordner Mods/)", okText: "gefunden – Auswahl im Launcher", badText: "keine – das Grundspiel läuft auch ohne Mod", level: .ok)
                 }.padding(.top, 14)
-                if m.steamFound { SteamNote() }
+                if let msg = m.exeMessage {
+                    Label(msg.text, systemImage: msg.ok ? "checkmark.circle.fill" : "xmark.octagon.fill")
+                        .font(.system(size: 12)).foregroundColor(msg.ok ? Style.okColor : Style.failColor)
+                        .fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+                }
+                if m.steamFound { SteamNote(m: m) }
                 else if let r = m.dataReport, !r.isOriginal { DataNote(m: m, r: r) }
                 else if m.checks.contains(where: { $0.state == .wrong }) {
                     Text("Eine oder mehrere Dateien passen nicht zur Version 1.3f. Benötigt wird Emergency 4 Deluxe 1.3f mit der Em4.exe von 2007.")
                         .font(.system(size: 12)).foregroundColor(Style.failColor).padding(.top, 10).fixedSize(horizontal: false, vertical: true)
+                    Button("Hilfe zur Em4.exe …") { m.exeHelp = true }.controlSize(.small).padding(.top, 4)
                 }
             }
             Spacer()
         }
+        .sheet(isPresented: $m.exeHelp) { ExeHelpSheet(m: m) }
+    }
+}
+
+/// Dialog nach der Ordnerprüfung, wenn die Em4.exe nicht als 1.3f erkannt wird. Zwei Wege: selbst patchen (Anleitung + Link)
+/// oder eine schon vorhandene Datei übernehmen (Model.chooseExeFile → adoptEm4Exe). Der Installer lädt nichts herunter.
+struct ExeHelpSheet: View {
+    @ObservedObject var m: Model
+    @State private var showGuide = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Label("Em4.exe nicht als Version 1.3f erkannt", systemImage: "exclamationmark.triangle.fill")
+                .font(.system(size: 15, weight: .semibold)).foregroundColor(Style.warnColor)
+            Text(m.steamFound
+                 ? "Im Spielordner liegt die Em4.exe der Steam-Version. EM4Mac braucht die Em4.exe 1.3f (Build 2007) als Grundlage für den Bau."
+                 : "Die Em4.exe im Spielordner fehlt oder hat eine andere Version. EM4Mac braucht die Em4.exe 1.3f (Build 2007) als Grundlage für den Bau.")
+                .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text("1. Selbst patchen").font(.system(size: 13, weight: .semibold))
+                        Spacer()
+                        Button(showGuide ? "Anleitung ausblenden" : "Anleitung zeigen") { showGuide.toggle() }.controlSize(.small)
+                    }
+                    if showGuide {
+                        Text("""
+                        1. Auf einem eigenen Windows-PC den EM4 Memory Patcher laden (Link unten).
+                        2. EM4P.exe als Administrator starten und die Em4.exe Ihres Spielordners auswählen.
+                        3. Bei der Frage nach der Steam-Version „Ja“ wählen, die Deluxe-Edition auswählen und die Sicherung bestätigen.
+                        4. Danach den ganzen Spielordner auf den Mac kopieren und hier erneut auswählen.
+                        """).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                        Button("EM4 Memory Patcher auf GitHub öffnen") { m.openPatcherRepo() }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            }
+            GroupBox {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("2. Ich habe die Datei schon").font(.system(size: 13, weight: .semibold))
+                    Text("Wählen Sie die Datei mit der Em4.exe 1.3f, die Sie selbst bereitgestellt haben. Das Setup prüft sie und legt sie als Em4.exe in den Spielordner. Die bisherige Em4.exe wird als Em4-backup.exe gesichert (eine vorhandene Sicherung wird nie überschrieben).")
+                        .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+                    Button("Datei wählen …") { m.chooseExeFile() }
+                    if let msg = m.exeMessage, !msg.ok {
+                        Text(msg.text).font(.system(size: 12)).foregroundColor(Style.failColor).fixedSize(horizontal: false, vertical: true)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+            }
+            Text("Der EM4 Memory Patcher ist ein eigenständiges Community-Werkzeug und nicht Teil von EM4Mac. Seine Nutzung erfolgt auf eigene Verantwortung. EM4Mac lädt keine Em4.exe herunter und liefert keine mit.")
+                .font(.system(size: 11)).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack { Spacer(); Button("Schließen") { m.exeHelp = false }.keyboardShortcut(.cancelAction) }
+        }
+        .padding(20).frame(width: 560)
     }
 }
 
@@ -217,7 +275,7 @@ struct DataNote: View {
         VStack(alignment: .leading, spacing: 5) {
             Label("Der Data-Ordner ist nicht im Originalzustand", systemImage: "exclamationmark.triangle.fill")
                 .font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
-            Text("Dateien in Data wurden geändert (\(who)). Dann sieht auch das Grundspiel ohne Mod diese Dateien. EM4Mac ändert den Spielordner nie selbst. So stellen Sie den Originalzustand wieder her:")
+            Text("Dateien in Data wurden geändert (\(who)). Dann sieht auch das Grundspiel ohne Mod diese Dateien. EM4Mac ändert den Data-Ordner nie selbst. So stellen Sie den Originalzustand wieder her:")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             Text("• Steam (Windows): Emergency 4 → Eigenschaften → Installierte Dateien → „Spieldateien auf Fehler überprüfen“, danach den Ordner neu kopieren\n• den Deinstaller der Mod unter Windows ausführen\n• eine frische Kopie des Spielordners verwenden")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
@@ -235,11 +293,13 @@ struct DataNote: View {
 }
 
 struct SteamNote: View {
+    @ObservedObject var m: Model
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Label("Das ist die Steam-Version", systemImage: "info.circle.fill").font(.system(size: 13, weight: .semibold)).foregroundColor(Style.warnColor)
             Text("Die Em4.exe aus Steam (2010) hat einen Kopierschutz (SteamStub) und wird nicht unterstützt. Benötigt wird die Em4.exe der Version 1.3f von 2007, zum Beispiel aus der DVD-Ausgabe von Emergency 4 Deluxe. Steam allein reicht für EM4Mac leider nicht.")
                 .font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
+            Button("Wege zur Em4.exe 1.3f …") { m.exeHelp = true }.controlSize(.small)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8).fill(Style.warnColor.opacity(0.12)))
