@@ -77,7 +77,7 @@ Erkennt das Setup die `Em4.exe` nicht als 1.3f, fragt es nach der Wahl des Spiel
 **Selbst patchen** (Anleitung wie oben, Link zum Patcher) oder **Ich habe die Datei schon**: Du wählst eine Datei mit der
 `Em4.exe` 1.3f, die du selbst bereitgestellt hast. Das Setup prüft sie (Windows-Programm, Code der 1.3f), sichert die bisherige
 `Em4.exe` als `Em4-backup.exe` (eine vorhandene Sicherung wird nie überschrieben) und legt die neue Datei als `Em4.exe` in den
-Spielordner. Das Setup lädt dabei nichts herunter.
+Spielordner. Das Setup lädt dabei nichts herunter. Du kannst von hier [EM4 Memory Patcher](https://github.com/annabelsandford/em4_mem_patch) auch die Em4.st Datei laden und für die 1.3f angeben, sie wird automatisch erkannt. An der Stelle nochmals: Em4Mac liefert keine Version mit entferntem Kopierschutz aus.
 
 > **Hinweis:** Die Nutzung des Patchers erfolgt auf eigene Verantwortung. EM4Mac liefert keine `Em4.exe`, lädt keine herunter
 > und steht in keiner Verbindung zum Patcher oder seiner Autorin. Ob die Nutzung in deinem Land und für deine Kopie des Spiels
