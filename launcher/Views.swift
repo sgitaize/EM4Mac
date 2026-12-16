@@ -607,10 +607,15 @@ struct EinsaetzeView: View {
         .onReceive(Timer.publish(every: 3, on: .main, in: .common).autoconnect()) { _ in gameRunning = Updater.gameRunning() }
     }
 
-    /// Anzeige in Zeilen zu drei Vierergruppen (kopiert wird der ganze Code in einer Zeile)
+    /// Anzeige in Zeilen zu drei Vierergruppen (kopiert wird der ganze Code in einer Zeile); ein kurzer Rest
+    /// (z. B. ein einzelnes Zeichen) hängt an der vorigen Zeile statt allein in einer eigenen
     func codeLines(_ c: String) -> String {
         let g = c.split(separator: "-").map(String.init)
-        return stride(from: 0, to: g.count, by: 3).map { g[$0..<min($0 + 3, g.count)].joined(separator: "-") }.joined(separator: "\n")
+        var lines = stride(from: 0, to: g.count, by: 3).map { Array(g[$0..<min($0 + 3, g.count)]) }
+        if lines.count > 1, let last = lines.last, last.count == 1, last[0].count < 4 {
+            lines.removeLast(); lines[lines.count - 1].append(last[0])
+        }
+        return lines.map { $0.joined(separator: "-") }.joined(separator: "\n")
     }
 
     /// Multiplayer: Code, Eingabe, Pruefwert (docs/MP-KONFIG.md)
