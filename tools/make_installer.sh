@@ -23,6 +23,10 @@ if [ "$SKIP" = 0 ]; then tools/make_kit.sh "$KIT"; fi
 [ -f "$KIT/build.sh" ] || { echo "Kit fehlt ($KIT/build.sh) – tools/make_kit.sh ausführen oder --kit angeben"; exit 1; }
 
 REV=$(git rev-parse --short HEAD 2>/dev/null || echo dev)
+# Versionsnummer für Setup und Paket: muss bei jedem Release wachsen. Bis 1.0.1 stand hier der Git-Hash – macOS vergleicht
+# CFBundleVersion beim Installieren und hat das neue Setup übersprungen, wenn der alte Hash „größer“ aussah (910908f > f0baef0).
+VER=${EM4_VERSION:-0.0.0}
+BUILD=${EM4_BUILD:-$(git log -1 --format=%ct 2>/dev/null || date +%s)}   # Commit-Zeit, wächst mit jedem Stand
 OUT=build/installer
 APP="$OUT/EM4Mac Setup.app"
 REL=build/release
@@ -42,8 +46,9 @@ cat > "$APP/Contents/Info.plist" <<PLIST
  <key>CFBundleExecutable</key><string>EM4MacSetup</string>
  <key>CFBundlePackageType</key><string>APPL</string>
  <key>CFBundleIconFile</key><string>EM4Mac</string>
- <key>CFBundleShortVersionString</key><string>1.0</string>
- <key>CFBundleVersion</key><string>$REV</string>
+ <key>CFBundleShortVersionString</key><string>$VER</string>
+ <key>CFBundleVersion</key><string>$VER.$BUILD</string>
+ <key>EM4MacRevision</key><string>$REV</string>
  <key>LSMinimumSystemVersion</key><string>14.0</string>
  <key>LSArchitecturePriority</key><array><string>arm64</string></array>
  <key>NSHighResolutionCapable</key><true/>
@@ -66,8 +71,11 @@ cp installer/pkg/welcome.html installer/pkg/readme.html installer/pkg/license.ht
 # Nicht relocatable: immer nach /Applications
 pkgbuild --analyze --root "$STAGE" "$OUT/components.plist" >/dev/null
 plutil -replace 0.BundleIsRelocatable -bool NO "$OUT/components.plist"
+# Setup immer ersetzen (auch bei gleicher/„älterer“ Version, z. B. Neuinstallation eines Releases)
+plutil -replace 0.BundleIsVersionChecked -bool NO "$OUT/components.plist"
+plutil -replace 0.BundleHasStrictIdentifier -bool NO "$OUT/components.plist"
 pkgbuild --root "$STAGE" --component-plist "$OUT/components.plist" \
-    --identifier de.sgitaize.em4mac.setup.pkg --version "$REV" \
+    --identifier de.sgitaize.em4mac.setup.pkg --version "$VER.$BUILD" \
     --install-location /Applications --scripts "$SCRIPTS" "$OUT/setup-component.pkg"
 cat > "$OUT/distribution.xml" <<XML
 <?xml version="1.0" encoding="utf-8"?>
@@ -84,7 +92,7 @@ cat > "$OUT/distribution.xml" <<XML
     <choice id="de.sgitaize.em4mac.setup.pkg" visible="false" title="EM4Mac Setup">
         <pkg-ref id="de.sgitaize.em4mac.setup.pkg"/>
     </choice>
-    <pkg-ref id="de.sgitaize.em4mac.setup.pkg" version="$REV" onConclusion="none">setup-component.pkg</pkg-ref>
+    <pkg-ref id="de.sgitaize.em4mac.setup.pkg" version="$VER.$BUILD" onConclusion="none">setup-component.pkg</pkg-ref>
 </installer-gui-script>
 XML
 rm -f "$PKG"

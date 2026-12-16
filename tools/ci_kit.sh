@@ -2,12 +2,12 @@
 # tools/ci_kit.sh [--version <X.Y.Z>] - Kit, Kit-Update-Paket und (unsigniertes) Installer-Paket aus einem frischen Klon bauen,
 # ohne Spiel. Das ist der Bau-Job von .github/workflows/build.yml; lokal genauso aufrufbar (Apple Silicon, macOS 14+).
 # Schritte: pcrecomp holen (fester Stand + patches/pcrecomp-em4.patch) → .venv (capstone, pefile, fest) →
-# tools/build_deps.sh → tools/make_kit.sh → tools/make_kit_update.sh → tools/make_installer.sh --skip-kit.
+# tools/build_deps.sh → tools/make_kit.sh → tools/make_kit_update.sh → EM4_VERSION=$ver tools/make_installer.sh --skip-kit.
 # Ergebnis in build/release/: EM4Mac-Kit-<v>.zip (+ .json), EM4Mac-Installer.pkg.
 # Umgebung: PYTHON (Standard python3.12), DEPS_TOOLS (cmake/ninja von woanders, s. build_deps.sh).
 set -eu
 cd "$(dirname "$0")/.."
-ver=${EM4_VERSION:-1.0.1}
+ver=${EM4_VERSION:-1.0.2}
 [ "${1:-}" = --version ] && ver=${2:?--version X.Y.Z}
 PCRECOMP_URL=https://github.com/sp00nznet/pcrecomp
 PCRECOMP_REV=ef3f0da
@@ -43,7 +43,7 @@ step "Kit-Update-Paket"
 tools/make_kit_update.sh --no-kit --version "$ver" build/kit
 
 step "Installer-Paket (unsigniert)"
-tools/make_installer.sh --skip-kit
+EM4_VERSION=$ver tools/make_installer.sh --skip-kit
 
 step "fertig"
 ls -l build/release
