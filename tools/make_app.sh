@@ -111,7 +111,7 @@ cat > "$app.tmp/Contents/Info.plist" <<PL
 <key>CFBundleShortVersionString</key><string>$ver</string>
 <key>CFBundleVersion</key><string>$build $verdate</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
-<key>NSHighResolutionCapable</key><false/>
+<key>NSHighResolutionCapable</key><true/>
 <key>NSPrincipalClass</key><string>NSApplication</string>
 <key>NSLocalNetworkUsageDescription</key><string>Der FMS-Statusserver ist im lokalen Netz erreichbar.</string>
 <key>LSApplicationCategoryType</key><string>public.app-category.simulation-games</string>
