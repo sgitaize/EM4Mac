@@ -371,6 +371,7 @@ struct ContentView: View {
 struct Sidebar: View {
     @ObservedObject var m: Model
     @ObservedObject var rc = ReleaseChecker.shared
+    @ObservedObject var catalog = ModCatalogStore.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -385,7 +386,7 @@ struct Sidebar: View {
 
             VStack(spacing: 3) {
                 item("Spielen", "play.fill", .main, "1")
-                item("Mods", "puzzlepiece.extension.fill", .mods, "2", detail: m.modLabel ?? "Grundspiel")
+                item("Mods", "puzzlepiece.extension.fill", .mods, "2", detail: catalog.isBusy ? "↓ " + catalog.shortText : (m.modLabel ?? "Grundspiel"))
                 if m.hasSpecs { item("Einsätze", "slider.horizontal.3", .einsaetze, "3") }
                 item("Spiel", "gearshape.fill", .spiel, "4")
                 item("FMS", "dot.radiowaves.left.and.right", .fms, "5", dot: m.fmsRunning)

@@ -37,6 +37,15 @@ struct CatalogContext {
 /// Zuordnung Katalog-Eintrag -> installierter Ordner (modcatalog-installed.json)
 struct InstalledRecord: Codable { var folder: String; var version: String }
 
+/// Fortschritt einer Installation: Phase, erledigte und gesamte Bytes (total 0 = unbekannt)
+struct CatalogProgress: Equatable {
+    enum Phase: String { case download = "Download", verify = "Prüfen", unpack = "Entpacken", finish = "Übernehmen" }
+    var phase: Phase = .download
+    var done: Int64 = 0
+    var total: Int64 = 0
+    var fraction: Double { total > 0 ? min(1, Double(done) / Double(total)) : 0 }
+}
+
 enum ModCatalog {
     static let consentText = "Mods aus dieser Liste stammen von EmergencyX (emergencyx.de) bzw. von den dort verlinkten Seiten der Mod-Teams. Mit der Installation akzeptierst du die Nutzungsbestimmungen der jeweiligen Mod. EM4Mac ist ein unabhängiges Projekt und kein Angebot von EmergencyX."
     static let sourceText = "Katalog und Downloads stammen von EmergencyX (emergencyx.de). EM4Mac ist ein unabhängiges Projekt und kein Angebot von EmergencyX. Bei Problemen mit EM4Mac bitte nicht an EmergencyX wenden."
@@ -285,7 +294,7 @@ enum ModCatalog {
 
     // MARK: Installation
     /// Mod laden, prüfen, entpacken und nach <Spiel>/Mods/<Ordner> übernehmen. Gibt (Ordner, Meldung) zurück.
-    static func install(_ mod: CatalogMod, ctx c: CatalogContext = CatalogContext(), progress: @escaping (Double) -> Void = { _ in }) async throws -> (folder: String, message: String) {
+    static func install(_ mod: CatalogMod, ctx c: CatalogContext = CatalogContext(), progress: @escaping (CatalogProgress) -> Void = { _ in }) async throws -> (folder: String, message: String) {
         guard hasConsent(c) else { throw CatalogError("Hinweis zu den Nutzungsbestimmungen noch nicht bestätigt.") }
         let fm = FileManager.default
         let inst = installed(for: mod, c)
@@ -317,15 +326,18 @@ enum ModCatalog {
         guard let art = used else { throw CatalogError("Download fehlgeschlagen (\(lastErr)).") }
 
         if Task.isCancelled { throw CatalogError(cancelledText) }
+        progress(CatalogProgress(phase: .verify))
         // Inhalt vor dem Entpacken prüfen: keine absoluten Pfade, kein „..“, keine Verknüpfungen; Platz reicht
         let total = try checkZip(zip)
         try checkSpace(total, at: work)
         try checkSpace(total, at: c.modsDir)
         let ex = work + "/x"
         try fm.createDirectory(atPath: ex, withIntermediateDirectories: true)
+        progress(CatalogProgress(phase: .unpack))
         try run("/usr/bin/ditto", ["-x", "-k", zip, ex])
         try checkTree(ex)
         if Task.isCancelled { throw CatalogError(cancelledText) }   // ab hier nicht mehr abbrechen (Ordnertausch)
+        progress(CatalogProgress(phase: .finish))
 
         let isPatch = art.from != nil
         var srcDir: String, folder: String
@@ -483,7 +495,15 @@ enum ModCatalog {
     }
 
     /// Datei laden, dabei SHA-512 (hex) bilden
-    static func download(_ url: URL, to path: String, progress: @escaping (Double) -> Void) async throws -> String {
+    /// Reste abgebrochener Installationen (Launcher hart beendet) beim Start entfernen; es läuft nur ein Launcher.
+    static func cleanupStaleWork() {
+        let tmp = NSTemporaryDirectory(), fm = FileManager.default
+        for n in (try? fm.contentsOfDirectory(atPath: tmp)) ?? [] where n.hasPrefix("em4mac-modcatalog-") {
+            try? fm.removeItem(atPath: tmp + n)
+        }
+    }
+
+    static func download(_ url: URL, to path: String, progress: @escaping (CatalogProgress) -> Void) async throws -> String {
         let (bytes, resp) = try await URLSession.shared.bytes(for: request(url))
         if let h = resp as? HTTPURLResponse, h.statusCode != 200 { throw CatalogError("HTTP \(h.statusCode)") }
         let total = resp.expectedContentLength
@@ -497,11 +517,11 @@ enum ModCatalog {
             if buf.count >= 1 << 17 {
                 try Task.checkCancellation()
                 hasher.update(data: buf); try fh.write(contentsOf: buf); done += Int64(buf.count); buf.removeAll(keepingCapacity: true)
-                if total > 0 { progress(min(1, Double(done) / Double(total))) }
+                progress(CatalogProgress(phase: .download, done: done, total: max(total, 0)))
             }
         }
-        if !buf.isEmpty { hasher.update(data: buf); try fh.write(contentsOf: buf) }
-        progress(1)
+        if !buf.isEmpty { hasher.update(data: buf); try fh.write(contentsOf: buf); done += Int64(buf.count) }
+        progress(CatalogProgress(phase: .download, done: done, total: max(total, done)))
         return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
@@ -561,7 +581,7 @@ enum ModCatalog {
                         let n = rest[k + 1], secs = Double(rest[k + 2]) ?? 1; k += 3
                         guard let m = cat.first(where: { $0.id == n || $0.name.lowercased() == n.lowercased() }) else { out("FEHLER: \(n) nicht im Katalog"); code = 3; continue }
                         var last = 0.0
-                        let t = Task { try await install(m, ctx: ctx, progress: { last = $0 }) }
+                        let t = Task { try await install(m, ctx: ctx, progress: { if $0.phase == .download { last = $0.fraction } }) }
                         try? await Task.sleep(nanoseconds: UInt64(secs * 1e9))
                         t.cancel()
                         switch await t.result {

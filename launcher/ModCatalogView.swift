@@ -4,9 +4,15 @@
 import SwiftUI
 import AppKit
 
+/// App-weit EIN Store (nicht an die Mods-Seite gebunden): Ein laufender Download übersteht den Wechsel auf andere Seiten.
 @MainActor
 final class ModCatalogStore: ObservableObject {
+    static let shared = ModCatalogStore()
     @Published var mods: [CatalogMod] = []
+    @Published var info = CatalogProgress()
+    @Published var busyName: String?
+    private var started = Date()
+    private var rateSamples: [(t: Date, done: Int64)] = []
     @Published var loading = false
     @Published var loadError: String?
     @Published var busyID: String?
@@ -32,19 +38,61 @@ final class ModCatalogStore: ObservableObject {
     func install(_ mod: CatalogMod, reload: @escaping () -> Void) {
         guard busyID == nil else { return }
         if !consent { pending = mod; askConsent = true; return }
-        busyID = mod.id; progress = 0; errors[mod.id] = nil; messages[mod.id] = nil
+        busyID = mod.id; busyName = mod.name; progress = 0; info = CatalogProgress(); errors[mod.id] = nil; messages[mod.id] = nil
+        started = Date(); rateSamples = []
         task = Task {
             do {
-                let r = try await ModCatalog.install(mod, progress: { p in Task { @MainActor in self.progress = p } })
+                let r = try await ModCatalog.install(mod, progress: { p in Task { @MainActor in self.update(p) } })
                 messages[mod.id] = r.message
             } catch { errors[mod.id] = "\(error)" }
-            busyID = nil; task = nil
+            busyID = nil; busyName = nil; task = nil
             reload()
             objectWillChange.send()
         }
     }
 
     func cancel() { task?.cancel() }
+    var isBusy: Bool { busyID != nil }
+
+    private func update(_ p: CatalogProgress) {
+        guard busyID != nil else { return }
+        info = p; progress = p.fraction
+        if p.phase == .download {
+            let now = Date()
+            rateSamples.append((now, p.done))
+            rateSamples.removeAll { now.timeIntervalSince($0.t) > 20 }   // gleitendes Fenster 20 s
+        }
+    }
+    /// Bytes pro Sekunde über die letzten 20 s (nil in den ersten 2 s)
+    var rate: Double? {
+        guard let a = rateSamples.first, let b = rateSamples.last else { return nil }
+        let dt = b.t.timeIntervalSince(a.t)
+        guard dt >= 2, b.done > a.done else { return nil }
+        return Double(b.done - a.done) / dt
+    }
+    /// „37 % · 312 MB von 918 MB · noch 2:41“ (Download) bzw. Phasentext danach
+    var statusText: String {
+        switch info.phase {
+        case .download:
+            // ganze Zahlen, feste Breite (Mono-Schrift): nichts springt beim Hochzählen
+            let mb = { (b: Int64) in Int((Double(b) / 1_000_000).rounded()) }
+            guard info.total > 0 else { return "Download … \(mb(info.done)) MB" }
+            let tot = String(mb(info.total))
+            let pct = String(Int(info.fraction * 100))
+            var t = String(repeating: " ", count: max(0, 3 - pct.count)) + pct + " % · "
+                + String(repeating: " ", count: max(0, tot.count - String(mb(info.done)).count)) + "\(mb(info.done)) von \(tot) MB · "
+            if let r = rate, r > 0 {
+                let secs = Int((Double(info.total - info.done) / r).rounded())
+                t += String(format: "ca. %2d:%02d", min(secs / 60, 99), secs % 60)
+            } else { t += "ca. --:--" }
+            return t
+        case .verify: return "Prüfe Paket …"
+        case .unpack: return "Entpacke … (kann eine Minute dauern)"
+        case .finish: return "Übernehme nach Mods/ …"
+        }
+    }
+    /// Kurzform für die Seitenleiste
+    var shortText: String { info.phase == .download ? "\(Int(info.fraction * 100)) %" : info.phase.rawValue + " …" }
 
     func remove(_ mod: CatalogMod, reload: @escaping () -> Void) {
         errors[mod.id] = nil; messages[mod.id] = nil
@@ -56,7 +104,7 @@ final class ModCatalogStore: ObservableObject {
 
 struct ModCatalogSection: View {
     @ObservedObject var m: Model
-    @StateObject private var store = ModCatalogStore()
+    @ObservedObject private var store = ModCatalogStore.shared
     @State private var advanced = false
 
     private var source: String { m.cfg.modCatalogURL.trimmingCharacters(in: .whitespaces) }
@@ -149,8 +197,14 @@ struct ModCatalogSection: View {
                         .help(p)
                 }
                 if busy {
-                    ProgressView(value: store.progress).frame(width: 120)
-                    Button("Abbrechen") { store.cancel() }.buttonStyle(EMButtonStyle(kind: .plain))
+                    VStack(alignment: .trailing, spacing: 3) {
+                        if store.info.phase == .download { ProgressView(value: store.progress).frame(width: 220) }
+                        else { ProgressView().controlSize(.small) }
+                        Text(store.statusText).font(Theme.mono(11)).foregroundColor(Theme.dim).monospacedDigit()
+                    }
+                    if store.info.phase != .finish {
+                        Button("Abbrechen") { store.cancel() }.buttonStyle(EMButtonStyle(kind: .plain))
+                    }
                 } else {
                     if case .current = st { Text("Aktuell").font(.caption).foregroundColor(Theme.green) }
                     else {

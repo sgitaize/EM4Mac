@@ -18,10 +18,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    /// Laufender Mod-Download: vor dem Beenden fragen (sonst bricht er ab)
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+        MainActor.assumeIsolated {
+            let st = ModCatalogStore.shared
+            guard st.isBusy else { return .terminateNow }
+            let a = NSAlert()
+            a.messageText = "Mod-Download läuft noch"
+            a.informativeText = "„\(st.busyName ?? "Mod")“ wird gerade installiert (\(st.statusText)). Beim Beenden wird die Installation abgebrochen; der Spielordner bleibt unverändert."
+            a.addButton(withTitle: "Weiterladen"); a.addButton(withTitle: "Abbrechen und beenden")
+            if a.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+            st.cancel(); return .terminateNow
+        }
+    }
     func applicationWillTerminate(_ n: Notification) { MainActor.assumeIsolated { model?.stopFMS() } }
 
     @MainActor func afterLaunch() {
         guard let m = model else { return }
+        DispatchQueue.global(qos: .utility).async { ModCatalog.cleanupStaleWork() }
         m.updateScreenInfo()
         if Paths.env["EM4_LAUNCHER_FMS"] == "1" { m.startFMS() }
         switch Paths.env["EM4_LAUNCHER_ACTION"] ?? "" {
