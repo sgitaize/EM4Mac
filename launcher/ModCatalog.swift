@@ -1,5 +1,5 @@
 // ModCatalog.swift - Mods aus dem Katalog von EmergencyX (Emergency Explorer) installieren, aktualisieren, entfernen.
-// docs/EMERGENCYX-INTEGRATION.md. Geladen wird erst nach Zustimmung (Einstellung modCatalogEnabled) und nur mit eingetragener
+// Geladen wird erst nach Zustimmung (Einstellung modCatalogEnabled) und nur mit eingetragener
 // Katalog-Adresse (defaultURL = API des Emergency Explorers, freigegeben von EmergencyX; leer = keine Anfrage).
 // Katalogformat = projectsCache.json des Explorer: { "Items": [ { id, name, game: "EM4"/"EM5", releases: [ { version, hash,
 // artifacts: [ { href, hash (SHA-512 hex), from } ] } ] } ] } (auch eine reine Liste der Items ist erlaubt).
@@ -53,7 +53,7 @@ enum ModCatalog {
     static let homepage = "https://emergencyx.de"
     /// Katalog-Adresse wie im Emergency Explorer (gitlab.com/emergencyx/Client, ModStoreConnector): GET …/api/projects liefert
     /// nur id/name/game/latestVersion, die Releases mit Download-Links kommen je Projekt aus …/api/projects/<id>.
-    /// Nutzung freigegeben (der Entwickler, 16.12.2026: EmergencyX hat zugestimmt, Bedingung klare Kennzeichnung).
+    /// Nutzung freigegeben (EmergencyX hat zugestimmt, Bedingung klare Kennzeichnung).
     static let defaultURL = "https://europe-west3-emergencyx-prod.cloudfunctions.net/api/projects"
     static let userAgent = "EM4Mac/\(Paths.appVersion) (+https://github.com/sgitaize/EM4Mac)"
     static let maxAge: TimeInterval = 24 * 3600

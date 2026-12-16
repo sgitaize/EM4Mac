@@ -1,4 +1,4 @@
-// FMSMap.swift - Karte im FMS (docs/FMS-KARTE.md): Minimap-Bild der Karte, Welt->Bild-Umrechnung, eigene Marker.
+// FMSMap.swift - Karte im FMS: Minimap-Bild der Karte, Welt->Bild-Umrechnung, eigene Marker.
 //
 // Umrechnung (11.12.2026 am Grundspiel + Bieberfelde gemessen): Die Minimap <karte>.dds (256x256) zeigt das ganze Gelaende
 // im Quadrat x 30..180, y 0..150 (Rest: Rand/Leerraum). Das Gelaende ist (N-1) Zellen zu 64 Einheiten, Mitte = Welt (0,0);

@@ -98,7 +98,7 @@ struct LauncherConfig: Codable {
     var specs: SpecsSettings? = nil  // nur noch zum Einlesen alter launcher.json (bis 16.12.2026 galt EIN Satz für alle Mods)
     /// Einsatzregler je Mod (Schlüssel: Ordnername in Großbuchstaben); fehlt = Original der Mod
     var specsByMod: [String: SpecsSettings] = [:]
-    /// Update-Quelle: GitHub-Repo "owner/name" (Releases, docs/UPDATER.md) oder eine ganze API-URL (http/https, z. B. ein Spiegel
+    /// Update-Quelle: GitHub-Repo "owner/name" (Releases) oder eine ganze API-URL (http/https, z. B. ein Spiegel
     /// oder ein lokaler Testserver), leer = Standard. Forks tragen hier ihr eigenes Repo ein.
     var updateRepo = LauncherConfig.defaultUpdateRepo
     static let defaultUpdateRepo = "sgitaize/EM4Mac"

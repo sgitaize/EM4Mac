@@ -1,4 +1,4 @@
-// ScriptPatch.swift - Lokale Skript-Patches für Mods (docs/FUCHSBURG-PATCH.md): gepatchte Kopie einer Mod-Skriptdatei als Overlay
+// ScriptPatch.swift - Lokale Skript-Patches für Mods: gepatchte Kopie einer Mod-Skriptdatei als Overlay
 // im Benutzerordner (<EM4_USER>/Mods/<Ordner>/<Datei>), erzeugt beim Spielstart aus dem Original durch Ersetzen genau benannter
 // Textstellen. Nie eine mitgelieferte Kopie (kein Mod-Code im Launcher), nie eine Änderung im Mod-Ordner. Nur bei bekanntem Hash.
 import Foundation

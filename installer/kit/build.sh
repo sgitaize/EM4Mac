@@ -10,7 +10,7 @@
 # Umgebung: EM4_WORK (Arbeitsordner, Standard ~/Library/Caches/em4-recomp/build),
 # EM4_JOBS (parallele Compiler), EM4_USER (Benutzerordner des Spiels), EM4_KEEP=1 (Arbeitsordner behalten),
 # EM4_LIFT_CACHE (Ordner des Lift-Zwischenspeichers, Standard ~/Library/Caches/em4-recomp/lift; "0" = aus).
-# Lift-Zwischenspeicher (Kit-Update, docs/UPDATER.md): nach einem erfolgreichen Bau bleiben Lift + kompilierte Lift-Objekte
+# Lift-Zwischenspeicher (Kit-Update): nach einem erfolgreichen Bau bleiben Lift + kompilierte Lift-Objekte
 # unter <cache>/<lift_key> liegen. lift_key = sha256 über alles, was Lift und Lift-Objekte bestimmt (Lifter, Vorlagen,
 # Laufzeit-Header, Seeds, rebase_pe.py, kit.mk, hashes.txt, Liste der Override-VAs = RECOMP_OPAQUE). Gleicher Schlüssel + gleicher Compiler beim nächsten Bau
 # (z. B. Kit-Update) ⇒ Lift entfällt, kompiliert werden nur die geänderten Overrides; sonst voller Bau.
@@ -40,7 +40,7 @@ USERDIR=${EM4_USER:-$HOME/Library/Application Support/em4-recomp}
 # Lift-Dateien beim Kompilieren ~5 GB je Compiler; mit wenig RAM lieber weniger parallel
 # als auslagern
 MEM_GB=$(( $(sysctl -n hw.memsize) / 1073741824 ))
-# alle Kerne (Effizienzkerne helfen beim Kompilieren mit; nur P-Kerne ergab auf dem Mac mini 2 parallel ⇒ 13 statt ~6 min)
+# alle Kerne (Effizienzkerne helfen beim Kompilieren mit; nur P-Kerne ergab auf einem Testrechner 2 parallel ⇒ 13 statt ~6 min)
 CORES=$(sysctl -n hw.physicalcpu 2>/dev/null || sysctl -n hw.ncpu)
 JOBS_MEM=$(( (MEM_GB - 2) / 3 )); [ $JOBS_MEM -lt 1 ] && JOBS_MEM=1
 JOBS=${EM4_JOBS:-$(( CORES < JOBS_MEM ? CORES : JOBS_MEM ))}

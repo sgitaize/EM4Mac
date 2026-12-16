@@ -8,7 +8,7 @@
 #      – .o-Dateien sind kein ausführbarer Code und bleiben unsigniert
 #   3. Paket mit derselben PackageInfo/Distribution/Scripts/Resources neu bauen, optional mit Installer-Identität signieren
 #   4. Prüfen: codesign --verify --strict --deep, Hardened-Runtime-Flag überall, pkgutil --check-signature
-# Notarisiert wird hier NICHT (CI-Job „notarize“, docs/CI.md). Das Kit-Update-Zip bleibt unverändert: seine Dateien
+# Notarisiert wird hier NICHT (CI-Job „notarize“). Das Kit-Update-Zip bleibt unverändert: seine Dateien
 # signiert der lokale Bau ohnehin ad-hoc neu (bundle_libs.sh), und Downloads des Launchers tragen keine Quarantäne.
 # Optionen:
 #   --app-identity <name|sha1>        Standard: $SIGN_APP_IDENTITY, sonst erste „Developer ID Application“ im Schlüsselbund

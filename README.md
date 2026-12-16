@@ -183,24 +183,24 @@ automatisch.
 | `launcher/` | SwiftUI-Launcher (Mods, FMS, Webhook, Updater) |
 | `installer/` | Setup-App und Paket: baut das Spiel auf dem Mac des Nutzers aus seinen eigenen Dateien |
 | `patches/` | Änderungen an [pcrecomp](https://github.com/sp00nznet/pcrecomp) (Basis `ef3f0da`) |
-| `tools/` | Bau-, Test- und Messwerkzeuge |
-| `tests/` | Eingabeskripte für unbeaufsichtigte Testläufe |
-| `web/` | Versuch einer Browser-Version (WASM/WebGL) |
+| `tools/` | Bauwerkzeuge (Kit, App, Installer) und das Steam-Skript |
 | `analysis/seeds/` | Adresslisten für den Lifter (keine Spielinhalte) |
+
+## Roadmap
+
+Was als Nächstes kommt (Fahrzeuge mit Funkrufnamen auf der FMS-Karte, Fuchsburg-Einsätze im FMS, „Kartenfotograf“ …):
+siehe [ROADMAP.md](ROADMAP.md).
 
 ## Bauen (Entwickler)
 
 Voraussetzungen: Apple-Silicon-Mac, macOS 14+, Xcode-Kommandozeilenwerkzeuge, Homebrew mit `cmake ninja pkgconf python@3.12`.
 
-1. `git clone https://github.com/sp00nznet/pcrecomp vendor/pcrecomp && git -C vendor/pcrecomp checkout ef3f0da`
-   und `git -C vendor/pcrecomp apply ../../patches/pcrecomp-em4.patch`
-2. Python-Umgebung für den Lifter: `python3.12 -m venv .venv && .venv/bin/pip install capstone==5.0.9 pefile==2024.8.26`
-3. Eigene Spieldateien bereitstellen (Standard `~/Games/Emergency4`, `tools/data/em4-original.tsv` listet die erwarteten Prüfsummen).
-4. Laufzeit-Bibliotheken (SDL, FreeType, LGPL-ffmpeg; Quellen gepinnt und geprüft): `tools/build_deps.sh`
-5. `tools/make_portable_app.sh` – Lift + Kompilieren (10–40 min je nach Mac) und App `EM4Mac.app` in `build/portable/`.
-   Schneller zum Ausprobieren mit Homebrew-Bibliotheken: `make`, dann `tools/make_app.sh`.
-
-Installer-Paket ohne Spiel (wie in der CI): `tools/ci_kit.sh --version 1.0.0` → `build/release/`.
+1. Kit und Installer bauen (holt pcrecomp in der festen Version samt Patch, richtet die Python-Umgebung ein, baut die
+   Laufzeit-Bibliotheken SDL, FreeType und LGPL-ffmpeg aus gepinnten, geprüften Quellen) – genau wie die CI:
+   `tools/ci_kit.sh --version 1.1.0` → `build/kit/` und `build/release/` (`EM4Mac-Installer.pkg`, `EM4Mac-Kit-….zip`).
+2. Die App aus deinem eigenen Spiel bauen – das ist der Schritt, den sonst das Setup ausführt (10–40 min):
+   `build/kit/build.sh ~/Games/Emergency4 ~/Applications/EM4Mac.app`
+   (`tools/data/em4-original.tsv` listet die erwarteten Prüfsummen des Data-Ordners.)
 
 ## Danke
 
@@ -224,7 +224,6 @@ Der eigene Code steht unter der **MIT-Lizenz** (`LICENSE`). Fremde Teile behalte
 | FreeType | FreeType License (FTL) | `tools/build_deps.sh`, dynamisch |
 | FFmpeg (nur LGPL-Teile) | LGPL 2.1 | `tools/build_deps.sh`, dynamisch |
 | Capstone, pefile (Lifter) | BSD, MIT | per pip |
-| gl4es, pl_mpeg (nur Browser-Versuch `web/`) | MIT | nicht in der Mac-App |
 
 Die Lizenztexte der Bibliotheken legt `tools/make_app.sh` in die App (`Contents/Resources/licenses`).
 

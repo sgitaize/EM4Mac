@@ -1,4 +1,4 @@
-// Updater.swift - Update einspielen / zur vorherigen Version zurück (ruft das mitgelieferte apply_update.sh, docs/UPDATER.md).
+// Updater.swift - Update einspielen / zur vorherigen Version zurück (ruft das mitgelieferte apply_update.sh).
 // Das Skript tauscht die App, in der der Launcher selbst läuft: Umbenennen eines Ordners lässt die offene, laufende Datei
 // gültig (gleiche Inode); der Launcher läuft danach aus "<App>.prev" weiter, bis er neu gestartet wird.
 import Foundation
@@ -92,6 +92,15 @@ enum Updater {
         sem.wait(); exit(code)
     }
 
+    /// Nach erfolgreichem Einspielen fragen, ob jetzt neu gestartet werden soll (sonst bleibt „Neu starten“ auf der Seite)
+    @MainActor static func askRelaunch() {
+        let a = NSAlert()
+        a.messageText = "Update eingespielt"
+        a.informativeText = "Die neue Version ist installiert. Sie ist aktiv, sobald der Launcher neu startet. Die bisherige Version bleibt als Rückfall erhalten."
+        a.addButton(withTitle: "Jetzt neu starten"); a.addButton(withTitle: "Später")
+        if a.runModal() == .alertFirstButtonReturn { relaunch() }
+    }
+
     /// Nach Erfolg: Launcher beendet sich, die getauschte App wird kurz danach per open neu geöffnet.
     static func relaunch() {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -125,6 +134,8 @@ extension Model {
                 self.updateLog += code == 0 ? "\nFertig. Zum Verwenden den Launcher neu starten.\n"
                                             : "\nFehlgeschlagen (Code \(code)). Es wurde nichts getauscht.\n"
                 self.updateTick += 1
+                ReleaseChecker.shared.finishInstall(ok: code == 0)
+                if code == 0 { Updater.askRelaunch() }
             }
         })
     }
@@ -215,6 +226,17 @@ struct InfoView: View {
                 statusRow("arrow.down.circle", Theme.amber, "Lade \(r.assetName ?? r.tag) …", spinner: true)
                 ProgressView(value: p).progressViewStyle(.linear)
             }
+        case .installing(let r):
+            statusRow("hammer.fill", Theme.amber, r.assetIsKit
+                      ? "\(r.tag) wird eingespielt: Die App wird aus deinem Spiel neu gebaut. Fortschritt im Protokoll unten."
+                      : "\(r.tag) wird eingespielt … Fortschritt im Protokoll unten.", spinner: true)
+        case .installed(let r):
+            HStack(spacing: 10) {
+                statusRow("checkmark.seal.fill", Theme.green, "\(r.tag) ist installiert. Aktiv nach dem Neustart des Launchers.")
+                Spacer()
+                Button { Updater.relaunch() } label: { Label("Jetzt neu starten", systemImage: "arrow.clockwise.circle.fill") }
+                    .buttonStyle(EMButtonStyle(kind: .primary))
+            }
         case .available(let r, let v):
             VStack(alignment: .leading, spacing: 10) {
                 statusRow("sparkles", Theme.amber, v == .unknown
@@ -251,7 +273,7 @@ struct InfoView: View {
         Card(title: "Von Hand", icon: "shippingbox.fill") {
             HStack(spacing: 10) {
                 Button("Update aus Datei …") { m.chooseUpdate() }.buttonStyle(EMButtonStyle(kind: .secondary)).disabled(m.updateBusy)
-                    .help("Ein EM4-Update-….zip wählen (tools/make_update.sh) und in diese App einspielen")
+                    .help("Ein Update-Paket (EM4Mac-Kit-….zip) wählen und in diese App einspielen")
                 if m.updateTick >= 0, Updater.hasPrev {
                     Button("Vorherige Version") { m.rollbackUpdate() }.buttonStyle(EMButtonStyle(kind: .secondary)).disabled(m.updateBusy)
                         .help("Tauscht diese App mit der vorherigen (\(Updater.prevPath))")
@@ -276,7 +298,7 @@ struct InfoView: View {
     }
 }
 
-// MARK: - Updates aus GitHub-Releases (docs/UPDATER.md „Quelle GitHub“)
+// MARK: - Updates aus GitHub-Releases
 // Quelle: launcher.json "updateRepo" = "owner/name" (Standard sgitaize/EM4Mac) oder eine ganze API-URL; EM4_UPDATE_API (Umgebung)
 // überschreibt beides (Tests gegen einen lokalen Server). Abfrage GET <api>/repos/<repo>/releases/latest, Asset "EM4-Update-*.zip"
 // (tools/make_update.sh), Prüfung sha256 (Asset-"digest", falls GitHub ihn liefert) und danach wie bisher apply_update.sh
@@ -461,12 +483,21 @@ final class ReleaseChecker: ObservableObject {
         case none(String)          // nichts gefunden / nicht erreichbar (kein Fehler des Launchers)
         case failed(String)        // Eingabe ungültig o. ä.
         case downloading(ReleaseInfo, Double)
+        case installing(ReleaseInfo)   // geladen, apply_update.sh läuft (Kit: Neubau aus dem Spiel)
+        case installed(ReleaseInfo)    // eingespielt, wartet auf Neustart – kein zweites „Installieren“
     }
     @Published var state: State = .idle
     @Published var lastCheck: Date?
     @Published var source = ""
 
-    var busy: Bool { if case .checking = state { return true }; if case .downloading = state { return true }; return false }
+    var busy: Bool {
+        switch state { case .checking, .downloading, .installing, .installed: return true; default: return false }
+    }
+    /// Ende von apply_update.sh (aus Model.runUpdater): nur wirksam, wenn das Einspielen von hier aus gestartet wurde
+    func finishInstall(ok: Bool) {
+        guard case .installing(let info) = state else { return }
+        state = ok ? .installed(info) : .available(info, ReleaseVersion.compare(release: info.version, installed: Paths.appVersion))
+    }
 
     func check(_ setting: String) {
         guard !busy else { return }
@@ -505,7 +536,7 @@ final class ReleaseChecker: ObservableObject {
                 m.updateLog += msg.text + "\n"; state = .available(info, ReleaseVersion.compare(release: info.version, installed: Paths.appVersion))
             case .success(let path):
                 m.updateLog += "Geladen: \(path)\n"
-                state = .available(info, ReleaseVersion.compare(release: info.version, installed: Paths.appVersion))
+                state = .installing(info)
                 // unbekannte Vorversion (Entwicklerstand): gleiche Version im Paket ist dann kein Fehler
                 m.runUpdater([path], title: "Installieren", keepLog: true)
             }

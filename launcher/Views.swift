@@ -460,7 +460,7 @@ struct PlayView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             LCDPanel(m: m)
-            // Ein Startweg (der Entwickler 09.12.): Grundspiel oder Mod wählen, Start -> Hauptmenü des Spiels.
+            // Ein Startweg: Grundspiel oder Mod wählen, Start -> Hauptmenü des Spiels.
             // Direkt-/Schnell-/Multiplayer-Skripte aus den Mod-Profilen bietet der Launcher nicht mehr an.
             HStack(spacing: 14) {
                 StartTile(title: "Spielen", subtitle: m.modLabel.map { "Mod \($0) · Hauptmenü des Spiels" } ?? "Grundspiel · Hauptmenü des Spiels",
@@ -628,7 +628,7 @@ struct EinsaetzeView: View {
         return lines.map { $0.joined(separator: "-") }.joined(separator: "\n")
     }
 
-    /// Multiplayer: Code, Eingabe, Pruefwert (docs/MP-KONFIG.md)
+    /// Multiplayer: Code, Eingabe, Pruefwert
     var multiplayerCard: some View {
         Card(title: "Multiplayer", icon: "person.2") {
             VStack(alignment: .leading, spacing: 4) {

@@ -1,6 +1,6 @@
 // MPConfig.swift - Multiplayer: Konfig-Code (Einsatzregler als kurzer Code) und byte-gleiche MP-Einsatzdatei.
 // Das Spiel trennt mit ID_MULTIPLAYER_CONTENTMISMATCH, wenn Mods/<Mod>/Specs/fp_params_endless_mp.xml bei Host und Mitspieler
-// auch nur um ein Byte abweicht (docs/MP-KONFIG.md). Darum gilt: gleiche Mod-Dateien + gleicher Code => byte-gleiche Datei.
+// auch nur um ein Byte abweicht. Darum gilt: gleiche Mod-Dateien + gleicher Code => byte-gleiche Datei.
 import Foundation
 import CryptoKit
 

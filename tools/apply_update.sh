@@ -1,7 +1,7 @@
 #!/bin/sh
 # tools/apply_update.sh [--force] <EM4-Update-….zip> [<App>]   Update einspielen
 # tools/apply_update.sh --rollback [<App>]                      zur vorherigen Version zurück (tauscht App und .app.prev)
-# Standard-App: ~/Applications/EM4Mac.app, sonst der alte Name ~/Applications/Emergency 4 Bieberfelde (nativ).app. Ablauf (docs/UPDATER.md):
+# Standard-App: ~/Applications/EM4Mac.app, sonst der alte Name ~/Applications/Emergency 4 Bieberfelde (nativ).app. Ablauf:
 #  Prüfungen (Dateisummen, Version unterschiedlich [--force: auch gleiche], Em4.exe-sha256 des Spielordners, vBase71.dll der
 #  installierten App) -> <App>.new aus Kopie der alten App + Paketdateien -> xattr entfernen (VOR dem Signieren) -> jede dylib/
 #  Programm einzeln ad-hoc signieren, dann die App -> Selbsttest (codesign -v --deep --strict, otool -L ohne Fremdpfade, Version)

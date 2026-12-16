@@ -1,5 +1,5 @@
 // ModImport.swift - „Mod hinzufügen …“ auf der Mods-Seite: selbst heruntergeladene Mod (Zip-Datei oder Ordner) nach
-// <Spiel>/Mods/<Ordner> übernehmen (docs/RELEASE-PLAN.md Abschnitt 2, Autopilot 5.4).
+// <Spiel>/Mods/<Ordner> übernehmen.
 // - Nie Data/ des Spiels anfassen: Was ein Mod-Installer nach Data kopieren würde, liegt in Mods/<Ordner>/1_DATA_FILES und
 //   wird beim Start als Data-Schicht eingeblendet (Mods.resolve). Pakete im Spielordner-Aufbau (Mods/<x>/ + Data/) werden so
 //   umgelegt: Data/ -> Mods/<x>/1_DATA_FILES.

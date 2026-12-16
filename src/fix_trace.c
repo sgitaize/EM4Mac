@@ -1,7 +1,7 @@
 /*
  * fix_trace.c - vision71.dll entity trace (line of sight), native early-out.
  *
- * Cause of the amok frame-rate collapse (STATUS.md 11.11.): the gunman logic Em4 0x4A1240 (via 0x4A6800)
+ * Cause of the amok frame-rate collapse: the gunman logic Em4 0x4A1240 (via 0x4A6800)
  * checks every frame for every candidate target in range a line of sight with 0x4A10D0 ->
  * VisCollisionToolkit_cl::TraceLine 0x10012680 -> 0x100BE130 -> 0x100BDCD0. 0x100BDCD0 has no spatial
  * structure: it walks ALL entities (1..[0x1014EA7C], array [0x101364A8]) and calls 0x100BD470 for each

@@ -8,7 +8,7 @@
 # Konfiguration l4 wie tools/make_portable_app.sh (GEN=4, V3_L4, -ffp-contract=off): die Laufzeit-Objekte müssen mit
 # denselben -D-Schaltern gebaut sein wie die Lifts, die der Installer auf dem Mac des Nutzers erzeugt (installer/kit/kit.mk).
 # Voraussetzung: tools/build_deps.sh (DEPS=build/deps/prefix), .venv mit capstone + pefile, vendor/pcrecomp mit Patch.
-# Kein Spiel und kein Lift nötig (RELEASE-PLAN Abschnitt 5, Autopilot 7.1): gebaut werden nur die Laufzeit-Objekte
+# Kein Spiel und kein Lift nötig: gebaut werden nur die Laufzeit-Objekte
 # (make rt – sie hängen nicht vom Lift-Header ab, nur Overrides und Lift-Objekte tun das, und die baut build.sh beim Nutzer);
 # die Link-Liste kommt aus einem Probe-Binary mit denselben Link-Flags wie das Spiel (make print-libs).
 set -e

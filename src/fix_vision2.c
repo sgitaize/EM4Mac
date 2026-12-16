@@ -1,6 +1,6 @@
 /*
  * fix_vision2.c - second wave of native replacements for hot lifted vision71.dll functions
- * (reference scene lst, profiles build/bench/results/011-k-lst-prof and 040-a-lst-prof; docs/HOTSPOTS.md K4/K5
+ * (reference scene lst, profiles build/bench/results/011-k-lst-prof and 040-a-lst-prof
  * and the light/sector assignment subtree under 0x100CA130). Compiled like generated code
  * (tools/apply_overrides.py renames the originals sub_X_lifted). Same pattern as fix_vision.c / fix_trace.c.
  *

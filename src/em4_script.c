@@ -408,7 +408,7 @@ static void step(void) {
         if (!strcmp(cmd, "mark")) { char *e = rest + strlen(rest); while (e > rest && (e[-1] == '\r' || e[-1] == ' ')) *--e = 0; fprintf(stderr, "[script] mark %s t=%.1f\n", rest, t_now() - g_t0); continue; }
         if (!strcmp(cmd, "fullscreen")) { hle_screen_fullscreen(atoi(rest)); fprintf(stderr, "[script] fullscreen %d\n", atoi(rest)); g_next = now + 500; return; }
 #ifndef __EMSCRIPTEN__
-        if (!strcmp(cmd, "winsize")) {                   /* winsize W H: the game window's size in points (tests, docs/SPARSAM.md C) */
+        if (!strcmp(cmd, "winsize")) {                   /* winsize W H: the game window's size in points (tests) */
             const char *sp = strchr(rest, ' ');
             if (hle_screen_gl_window()) SDL_SetWindowSize(hle_screen_gl_window(), atoi(rest), sp ? atoi(sp) : atoi(rest));
             fprintf(stderr, "[script] winsize %s\n", rest);

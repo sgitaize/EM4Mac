@@ -35,14 +35,14 @@ MINOS    :=
 endif
 SDL      := $(shell $(PKGCONF) --cflags sdl2 SDL2_ttf $(FFMPEG)) -DHLE_WITH_FFMPEG
 SDL_LIBS := $(shell $(PKGCONF) --libs sdl2 SDL2_ttf $(FFMPEG))
-# Release switches (recomp_types.h, docs/LIFTER-V3.md B5/D3/C), each A/B-able on its own; they go into every
+# Release switches (recomp_types.h), each A/B-able on its own; they go into every
 # compile (lift, fixes, runtime), so a variant needs its own OBJ/RTOBJ/EXE. Debug build (g_cur_func, ICALL ring,
 # old lookup chain): make OPTDEFS= OBJ=build/obj-dbg EXE=build/em4-dbg
 #   STEP1: no g_cur_func bookkeeping, no ICALL trace ring, fp_recentre out of line/cold
 #   STEP2: inline cache per ICALL/ITAIL site + per-shim trampolines (host_lite.c), lookup_manual off the fast path
 STEP1    := -DRECOMP_NO_CURFUNC -DRECOMP_NO_ICALL_TRACE -DRECOMP_FP_COLD
 STEP2    := -DRECOMP_ICALL_CACHE
-# LIFTER-V3 structural steps (docs/LIFTER-V3.md, lift with tools/lift_gen.sh: GEN=3 = v3 emission,
+# LIFTER-V3 structural steps (GEN=3 = v3 emission,
 # GEN=4 = v3 + static x87). The v3 text compiles to the classic protocol without these, so each
 # step is a define on the same lift:
 #   L1: register file as one struct (D1) + direct tail calls (D2)     L2: + flag liveness (B1)
@@ -128,7 +128,7 @@ app: $(EXE) launcher
 launcher:
 	tools/make_app.sh --launcher
 
-# Weitergabe an einen anderen Mac (docs/LAUNCHER.md "App direkt weitergeben"): App mit eingebetteten
+# Weitergabe an einen anderen Mac: App mit eingebetteten
 # Bibliotheken (DEPS, macOS 14) + Launcher-Assets, als Zip in build/release/ (baut ein eigenes Binary)
 portable:
 	tools/make_portable_app.sh

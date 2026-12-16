@@ -1,6 +1,6 @@
 # Schnellstart: BFEMP-Videos ueberspringen -> Singleplayer -> Bieberfelde -> Endlosspiel -> Karte laden
 # -> Fahrzeug "Singleplayer LST" kaufen -> Kontrolle an den Spieler (kein quit).
-# Koordinaten gelten im Raster 1512x982 und werden auf die echte Aufloesung umgerechnet (Anker siehe docs/LAUNCHER.md).
+# Koordinaten gelten im Raster 1512x982 und werden auf die echte Aufloesung umgerechnet.
 lockinput on
 base 1512 982
 mark start

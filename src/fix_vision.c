@@ -1,6 +1,6 @@
 /*
  * fix_vision.c - native replacements for the hottest lifted vision71.dll functions in the running game
- * (docs/HOTSPOTS.md, profile build/scn/base1/r1_1512: vision71 is 52 % of the main thread).
+ * (profile build/scn/base1/r1_1512: vision71 is 52 % of the main thread).
  * Compiled like generated code (tools/apply_overrides.py renames the originals sub_X_lifted).
  *
  *   K1  0x10038150  VisRenderLoopHelper_cl::PerformHardwareOcclusionQuery. Its tail is a jmp into

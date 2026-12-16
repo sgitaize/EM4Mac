@@ -323,14 +323,14 @@ int main(int argc, char **argv) {
     fprintf(stderr, "em4-recomp %s %s\n", em4_version, em4_version_date);   /* first line of em4.log */
 #ifndef __EMSCRIPTEN__
     /* SIGTERM (the launcher's "end game"), SIGINT, SIGHUP leave through hle_exit like ExitProcess: display-sleep
-     * lock, sound, GL and window closed in order (STATUS.md 08.12.: a zombie kept the Mac awake). Before any thread. */
+     * lock, sound, GL and window closed in order (a zombie kept the Mac awake). Before any thread. */
     hle_exit_on_signals();
 #endif
     /* NULL reads as zeros unless asked not to (HLE_NULL_READ=0): BFEMP scripts
      * now and then hand a deleted object to the engine (guest_mem.c) */
     setenv("HLE_NULL_READ", "1", 0);
     /* more file descriptors than macOS' default 256 (Finder, launchd, ssh): Windows has no such limit and the game
-     * keeps many files/searches open (BFEMP's main menu failed to load at 256, STATUS.md 23.11.) */
+     * keeps many files/searches open (BFEMP's main menu failed to load at 256) */
     {
         struct rlimit rl;
         if (getrlimit(RLIMIT_NOFILE, &rl) == 0 && rl.rlim_cur < 10240) {

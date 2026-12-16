@@ -1,4 +1,4 @@
-// ModCatalogView.swift - Bereich „Mods aus EmergencyX“ auf der Mods-Seite (docs/EMERGENCYX-INTEGRATION.md):
+// ModCatalogView.swift - Bereich „Mods aus EmergencyX“ auf der Mods-Seite:
 // Kennzeichnung, Zustimmung vor der ersten Anfrage, Liste mit Installieren/Aktualisieren/Abbrechen/Entfernen, Adresse unter „Erweitert“.
 // Dazu CatalogUpdateCard (Startseite, nur aus dem Zwischenspeicher).
 import SwiftUI

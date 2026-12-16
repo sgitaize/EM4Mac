@@ -269,7 +269,7 @@ final class FMSServer {
     }
     private func processEvent(_ line: String) {
         // Mods mit eigenem Einsatzsystem (Fuchsburg: FOXCallManager, Einsätze nur aus dem Log): die Basis-Einsätze des Spiels
-        // aus einsaetze.txt gehören nicht ins FMS (der Entwickler 16.12.); außerdem überschnitten sich sonst die Nummern beider Quellen.
+        // aus einsaetze.txt gehören nicht ins FMS; außerdem überschnitten sich sonst die Nummern beider Quellen.
         if incidentParser != nil || !showIncidents { return }
         let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
         guard f.count >= 2, let t = Double(f[0]) else { return }

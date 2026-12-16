@@ -15,7 +15,7 @@ struct ModProfile {
     var specsMPRel: String? = nil   // Multiplayer-Variante der Einsatzdatei (fp_params_endless_mp.xml), muss bei allen Spielern byte-gleich sein
     var scriptPatches: [ScriptPatch] = []   // lokale Skript-Patches als Overlay (ScriptPatch.swift), Schalter auf der Mods-Seite
     /// FMS-Fähigkeiten: Einsätze und Karte nur, wo sie verlässlich stimmen (Fuchsburg: Einsatzort/Alarmierung noch nicht
-    /// erfasst – der Entwickler 16.12.: bis dahin keine Einsätze und keine Karte im FMS, nur Fahrzeugstatus; Plan docs/FMS-KARTE.md)
+    /// erfasst – bis dahin keine Einsätze und keine Karte im FMS, nur Fahrzeugstatus)
     var fmsIncidents = true
     var fmsMap = true
 }
@@ -47,7 +47,7 @@ enum Mods {
                             directScript: "direct_bieberfelde.txt", multiplayerScript: "to_multiplayer.txt",
                             quickstartScript: "quickstart_lst.txt",
                             dataLayerRel: "1_DATA_FILES", specsMPRel: "Specs/fp_params_endless_mp.xml"),
-        // Gerüst, bis der Aufbau von Fuchsburg 2.x bekannt ist (docs/RELEASE-PLAN.md Abschnitt 6)
+        // Gerüst, bis der Aufbau von Fuchsburg 2.x bekannt ist
         "FUBMP": ModProfile(title: "Fuchsburg", fmsConfigRel: "1_FMS_TOOL/Emergency_X_FMS_Client/config.json",
                             specsRel: "Specs/fp_params_endless.xml", directScript: "direct_fuchsburg.txt",
                             multiplayerScript: nil, quickstartScript: nil, dataLayerRel: "1_DATA_FILES",

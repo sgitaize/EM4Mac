@@ -1,4 +1,4 @@
-// AssetCheck.swift - Schutz gegen fehlende Spiel-Assets (der Entwickler 16.12.2026: „darf auf keinen Fall passieren“).
+// AssetCheck.swift - Schutz gegen fehlende Spiel-Assets („darf auf keinen Fall passieren“).
 // Anlass: Windows-Zips speichern Namen im OEM-Zeichensatz (ß = 0xE1); ditto las sie als MacRoman („straßenlaterne“ ->
 // „stra·enlaterne“), das Spiel fand 316 Modelle nicht (Laternen, Garagen, …). Drei Sicherungen:
 //   1. ModCatalog.verifyExtracted: nach jedem Entpacken muss jede Zip-Datei unter ihrem richtigen Namen da sein, sonst Abbruch.

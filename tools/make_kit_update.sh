@@ -1,6 +1,6 @@
 #!/bin/sh
 # tools/make_kit_update.sh [--version <v>] [--no-kit] [<kit-ordner>] - öffentliches Update-Paket build/release/EM4Mac-Kit-<v>.zip
-# (docs/UPDATER.md „Öffentliche Updates = Kit-Update“). Inhalt: das Build-Kit (tools/make_kit.sh, Standard build/kit; --no-kit:
+# Inhalt: das Build-Kit (tools/make_kit.sh, Standard build/kit; --no-kit:
 # vorhandenes Kit nehmen statt neu zu bauen) + manifest.json. Eingespielt wird es mit tools/apply_kit_update.sh: das Kit baut die
 # App auf dem Mac des Nutzers aus dessen eigenem Spiel neu (installer/kit/build.sh, mit Lift-Zwischenspeicher).
 # Kein Lift, kein Spiel-Binary, keine Spieldatei ⇒ darf in ein öffentliches Release (tools/release.sh --kit).

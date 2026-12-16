@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// Ein früheres Spiel, das beim Beenden festhängt (STATUS.md 08.12.: em4 38 Tage als Zombie, hielt die Sperre
+/// Ein früheres Spiel, das beim Beenden festhängt (em4 38 Tage als Zombie, hielt die Sperre
 /// „… using SDL_DisableScreenSaver“, der Mac schlief nie). Das Spiel gibt die Sperre inzwischen vor dem Beenden selbst frei
 /// (screen.c hle_screen_close); hängt trotzdem eins, sagt der Launcher es beim Start: nur ein Neustart des Macs hilft.
 enum HungGame {

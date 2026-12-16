@@ -384,7 +384,7 @@ index d827cad..37ec353 100644
  
 +/* ============================================================
 + * LIFTER-V3 transfers (tools/lift/lift32.py lift_function_v3,
-+ * docs/LIFTER-V3.md). A v3 lift emits these instead of the macros above;
++ * see there). A v3 lift emits these instead of the macros above;
 + * without any of the switches below they do exactly what the classic text
 + * did, so one lift is A/B-able by defines alone:
 + *
@@ -3731,7 +3731,7 @@ index 0000000..4dfc733
 +extern void em4_progress_bar(void *window) __attribute__((weak));   /* src/em4_progress.c: loading strip over the picture */
 +static GLuint g_present_src;                          /* em4_gl_represent: present this FBO (the snapshot) instead of the live one */
 +
-+/* ---- HLE_GL_LAYER (macOS; default on, HLE_GL_LAYER=0 = old flushBuffer path; docs/SPARSAM.md C): present through IOSurfaces in a CALayer ----
++/* ---- HLE_GL_LAYER (macOS; default on, HLE_GL_LAYER=0 = old flushBuffer path): present through IOSurfaces in a CALayer ----
 + * NSOpenGLContext flushBuffer asks the WindowServer synchronously at every frame whether the window is ordered
 + * in and how opaque its surface is (_CGSWindowIsOrderedIn, SLSGetSurfaceOpacity: 6-8 % of the main thread
 + * uncapped). Instead the window picture goes into one of three IOSurface-backed textures (an FBO each, the
@@ -4182,7 +4182,7 @@ index 0000000..4dfc733
 +#define MAX_PB 16
 +static struct { int used, w, h; GLuint fbo, color, depth; } g_pb[MAX_PB];
 +
-+/* ---- HLE_GLMEM=1: what the game keeps in GL textures (memory analysis, docs/SPARSAM.md) ----
++/* ---- HLE_GLMEM=1: what the game keeps in GL textures (memory analysis) ----
 + * Every 20 s (and at exit) all texture ids are asked the driver for their level sizes (glGetTexLevelParameter;
 + * the texture cache replays uploads past the shims, so counting calls would miss them): compressed levels by
 + * their compressed size, raw ones as w*h*4 (1/2 bytes for A/L/LA). "[glmem]" on stderr, off by default. */
@@ -4631,7 +4631,7 @@ index 0000000..4dfc733
 +static void gl_Begin(void)              { glBegin(U(0)); RETV(1); }
 +/* HLE_GL_PRIVATE=1: GL_APPLE_texture_range storage hint "private" on a texture at its first bind (before any upload,
 + * also those of the texture cache, which calls GL past the shims): the driver need not keep a system-memory shadow
-+ * next to the GPU copy (memory experiment, docs/SPARSAM.md) */
++ * next to the GPU copy (memory experiment) */
 +static void gl_BindTexture(void) {
 +    static int on = -1;
 +    static uint8_t seen[65536 / 8];
@@ -4709,7 +4709,7 @@ index 0000000..4dfc733
 +    glGetIntegerv(U(0), P(1));
 +#ifdef __EMSCRIPTEN__
 +    /* gl4es on WebGL 2 reports 16 texture units, a Mac's legacy GL 8: Vision sizes its multitexture passes by
-+     * this, and with 16 it takes other paths than natively (traced, docs/BROWSER.md 13). Same answer as natively. */
++     * this, and with 16 it takes other paths than natively (traced). Same answer as natively. */
 +    if (U(0) == 0x84E2 /* GL_MAX_TEXTURE_UNITS */ && P(1) && *(GLint *)P(1) > 8) *(GLint *)P(1) = 8;
 +#endif
 +    RETV(2);
@@ -5982,7 +5982,7 @@ index 87981d6..a581b2f 100644
 +#ifndef __EMSCRIPTEN__
 +/* ---- leaving ----
 + * A process that goes with its window, GL context, IOSurfaces and audio device still up leaves all of it to the
-+ * kernel's exit. Once (STATUS.md 08.12.) such an exit hung for weeks as a zombie that kept SDL's "no display sleep"
++ * kernel's exit. Once such an exit hung for weeks as a zombie that kept SDL's "no display sleep"
 + * assertion (SDL_DisableScreenSaver): the Mac never slept again. So on the way out (hle_exit): the assertion first
 + * (any thread), the sound, then on the video thread the GL context and the window in order; a watchdog leaves if
 + * any of that hangs (exit 70). HLE_CLOSE=0: only the assertion and the sound; HLE_CLOSE_TEST=hang: hang there. */
@@ -8188,7 +8188,7 @@ index 16ada94..1427164 100644
          self._flag_state = None  # (setter_mnemonic, operands_str)
          self._flag_seq = 0       # bumped whenever the flags are written
          self._fp_depth = 0  # FPU stack depth tracking
-+        # LIFTER-V3 (docs/LIFTER-V3.md): None = the classic output, unchanged
++        # LIFTER-V3: None = the classic output, unchanged
 +        # byte for byte. A dict switches on the analysis-based emission:
 +        #   funcs:  {va: name} of every function this lift emits (D2: a jump
 +        #           to one is a direct tail call, RECOMP_TAIL_NF)
@@ -8892,7 +8892,7 @@ index 16ada94..1427164 100644
 +        return re.sub(r'\breturn;', '{ RECOMP_REGS_OUT(); return; }', '\n'.join(lines))
 +
 +    # ================================================================ v3
-+    # LIFTER-V3 (docs/LIFTER-V3.md): the same body as lift_function, plus the
++    # LIFTER-V3: the same body as lift_function, plus the
 +    # control-flow graph of the C it emits, so that
 +    #   A  the x87 stack can live in locals where its depth is static,
 +    #   B1 flag publication can follow liveness (tokens, resolved image-wide),
@@ -8961,7 +8961,7 @@ index 16ada94..1427164 100644
 +
 +        Forward over the emitted graph. Calls refill a count inferred from the
 +        code after them (a pop it could not otherwise do), the entry a k_in
-+        likewise; any count is correct (see docs/LIFTER-V3.md A: the global
++        likewise; any count is correct (the global
 +        stack holds whatever the view does not), the inference only makes the
 +        view match. A join with two depths, or more than 8, gives up.
 +        Returns (depth[n+1], refill{idx: r}, k_in) or a reason string."""
@@ -9298,7 +9298,7 @@ index 0000000..8404ecf
 +++ b/tools/lift/lift_v3.py
 @@ -0,0 +1,207 @@
 +"""
-+LIFTER-V3 B1: flag publication by liveness, image-wide (docs/LIFTER-V3.md 3.2).
++LIFTER-V3 B1: flag publication by liveness, image-wide.
 +
 +The classic protocol hands the four lazy-flag locals (_cf, _flag_k, _flag_a,
 +_flag_b) across every transfer: RECOMP_FLAGS_OUT before each call, tail and
@@ -9511,7 +9511,7 @@ index 0000000..e1c7753
 +++ b/tools/lift/test_v3_calls.py
 @@ -0,0 +1,374 @@
 +"""
-+Differential test of the LIFTER-V3 protocol across CALLS (docs/LIFTER-V3.md):
++Differential test of the LIFTER-V3 protocol across CALLS:
 +small multi-function programs, discovered and lifted the way an image is
 +(disasm32 + Lifter.lift_function_v3 + the image-wide flag solve), compiled
 +against recomp_types.h, run, and compared with Unicorn running the same
@@ -9916,7 +9916,7 @@ index 9387b16..bc95214 100644
      total = len(sorted_funcs)
      print(f"[*] Generating C code for {total} functions...")
  
-+    # LIFTER-V3 (docs/LIFTER-V3.md): RECOMP_LIFT_V3=1 lifts every body with
++    # LIFTER-V3: RECOMP_LIFT_V3=1 lifts every body with
 +    # the analysis-based emission (direct tails, flag liveness, register
 +    # masks; RECOMP_X87_STATIC=1 adds the static x87 stack), then resolves
 +    # the flag tokens image-wide before writing. Off: the classic output,
