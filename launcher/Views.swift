@@ -362,6 +362,7 @@ struct ContentView: View {
         case .mods: ModsView(m: m)
         case .einsaetze where m.hasSpecs: EinsaetzeView(m: m)
         case .einsaetze: ModsView(m: m)
+        case .multiplayer: MPSplitView(m: m)
         case .spiel: GameSettingsView(m: m)
         case .fms: FMSSettingsView(m: m)
         case .info: InfoView(m: m)
@@ -389,6 +390,7 @@ struct Sidebar: View {
                 item("Spielen", "play.fill", .main, "1")
                 item("Mods", "puzzlepiece.extension.fill", .mods, "2", detail: catalog.isBusy ? "↓ " + catalog.shortText : (m.modLabel ?? "Grundspiel"))
                 if m.hasSpecs { item("Einsätze", "slider.horizontal.3", .einsaetze, "3") }
+                if MPSplit.profile(for: m.activeMod) != nil { item("Multiplayer", "person.3.fill", .multiplayer, "7") }
                 item("Spiel", "gearshape.fill", .spiel, "4")
                 item("FMS", "dot.radiowaves.left.and.right", .fms, "5", dot: m.fmsRunning)
                 item("Info & Updates", "info.circle.fill", .info, "6", badge: updateBadge)
@@ -598,6 +600,7 @@ struct EinsaetzeView: View {
                         }
                     }
                     .disabled(locked)
+                    if m.cfg.mpWindowsCompat { Hint("„Mit Windows-Spielern“ ist an (Karte „Multiplayer“): Die Einsatzregler sind gerade aus, es laufen die Original-Einsätze.", color: Theme.amber) }
                     if m.mpContext != nil { multiplayerCard }
                     }
                     }
@@ -632,6 +635,19 @@ struct EinsaetzeView: View {
     /// Multiplayer: Code, Eingabe, Pruefwert
     var multiplayerCard: some View {
         Card(title: "Multiplayer", icon: "person.2") {
+            Toggle(isOn: Binding(get: { m.cfg.mpWindowsCompat }, set: { m.setWindowsCompat($0) })) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Mit Windows-Spielern").font(.system(size: 13, weight: .semibold))
+                    Text("Die Einsatzregler sind dann aus, es laufen die Original-Einsätze der Mod – auch im Einzelspiel. Das Spiel prüft beim Beitritt beide Einsatzdateien. Deine Einstellungen bleiben gespeichert und gelten wieder, sobald der Schalter aus ist.").font(.system(size: 12)).foregroundColor(Theme.dim)
+                }
+            }
+            .toggleStyle(.switch).disabled(locked)
+            if m.mpIsOriginal {
+                Hint("Multiplayer-Einsätze: Original – Windows-Spieler mit unveränderter Mod können beitreten.", color: Theme.green)
+            } else {
+                Hint("Multiplayer-Einsätze angepasst: nur Mac-Spieler mit demselben Code können beitreten. Für Windows-Mitspieler „Mit Windows-Spielern“ einschalten.", color: Theme.amber)
+            }
+            if !m.cfg.mpWindowsCompat {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Dein Code").font(.system(size: 11.5)).foregroundColor(Theme.dim)
                 Text(codeLines(m.mpCode ?? "–")).font(Theme.mono(18, .bold)).foregroundColor(Theme.amber).textSelection(.enabled)
@@ -643,6 +659,7 @@ struct EinsaetzeView: View {
                     .onSubmit { m.applyMPCode() }.disabled(locked)
                 Button("Übernehmen") { m.applyMPCode() }.buttonStyle(EMButtonStyle(kind: .secondary, height: 28))
                     .disabled(locked || m.mpInput.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
             }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {

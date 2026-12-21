@@ -159,15 +159,18 @@ Mod-Teams ist EM4Mac nicht verbunden; es gelten die Nutzungsbestimmungen der jew
 **Geht:**
 - Grundspiel: Kampagne, Freies Spiel/Endlosspiel, Herausforderungen, Speichern und Laden
 - Multiplayer Mac ↔ Mac (LAN oder z. B. über Tailscale). Mit Konfig-Codes stellen alle Mitspieler dieselben Einsatzregler ein.
+- Multiplayer mit Windows-Spielern, auch mit Mods (getestet: Bieberfelde, Mac als Host). Schalter „Mit Windows-Spielern“ im
+  Launcher, Windows-Spieler brauchen nur die unveränderte Mod.
+- Wachen-Aufteilung im Multiplayer: der Host initialisiert beim Start alle Wachen und verteilt sie nach Plan an die Spieler
 - Mods mit eigener Data-Schicht, Mods aus EmergencyX
 - Launcher mit Einstellungen (Auflösung, Fenster, Bildrate), Einsatzregler, FMS-Ansicht im Browser samt Karte (Luftbild aus
-  dem eigenen Spiel, Fahrzeuge mit Funkrufnamen, Marker – auch auf iPad/Handy), Webhook
+  dem eigenen Spiel, Fahrzeuge mit Funkrufnamen, Opfer, Marker – auch auf iPad/Handy, als Web-App installierbar), Webhook
   (z. B. für Home Assistant), Updater
 
 **Geht nicht / Grenzen:**
 - Nur Apple Silicon, nur macOS 14+
 - Nur die `Em4.exe` 1.3f, nicht die Steam-`Em4.exe`
-- Multiplayer mit Windows-Spielern: Mac-Host mit Windows-Mitspieler getestet (Grundspiel), Gegenrichtung und Mods noch nicht
+- Multiplayer mit Windows-Spielern: Windows als Host noch nicht getestet; die Wachen-Aufteilung gibt es nur mit Mac als Host
 - Windows-Installer von Mods (`.exe`, `.e4mod`) laufen nicht auf dem Mac (siehe [Mods](#mods))
 - Den Mod-Editor und andere Windows-Werkzeuge des Spiels gibt es nicht
 - Fuchsburg im FMS: vorerst nur Fahrzeugstatus, ohne Einsätze und ohne Karte (Fuchsburg meldet Einsätze über eigene Anrufer
@@ -191,7 +194,7 @@ automatisch.
 
 ## Roadmap
 
-Was als Nächstes kommt (Einheiten-Aufteilung im Multiplayer, Fuchsburg-Einsätze im FMS, Windows-Host …):
+Was als Nächstes kommt (Fuchsburg-Einsätze im FMS, Windows-Host, eigene Alarmtöne …):
 siehe [ROADMAP.md](ROADMAP.md).
 
 ## Bauen (Entwickler)
@@ -200,7 +203,7 @@ Voraussetzungen: Apple-Silicon-Mac, macOS 14+, Xcode-Kommandozeilenwerkzeuge, Ho
 
 1. Kit und Installer bauen (holt pcrecomp in der festen Version samt Patch, richtet die Python-Umgebung ein, baut die
    Laufzeit-Bibliotheken SDL, FreeType und LGPL-ffmpeg aus gepinnten, geprüften Quellen) – genau wie die CI:
-   `tools/ci_kit.sh --version 1.2.0` → `build/kit/` und `build/release/` (`EM4Mac-Installer.pkg`, `EM4Mac-Kit-….zip`).
+   `tools/ci_kit.sh --version 1.3.0` → `build/kit/` und `build/release/` (`EM4Mac-Installer.pkg`, `EM4Mac-Kit-….zip`).
 2. Die App aus deinem eigenen Spiel bauen – das ist der Schritt, den sonst das Setup ausführt (10–40 min):
    `build/kit/build.sh ~/Games/Emergency4 ~/Applications/EM4Mac.app`
    (`tools/data/em4-original.tsv` listet die erwarteten Prüfsummen des Data-Ordners.)

@@ -6290,7 +6290,7 @@ index 091a61e..0c54b28 100644
  void hle_screen_title(const char *title);
  extern int (*hle_screen_cursor_hook)(void);   /* nonzero: show the cursor the guest set (its Win32 menus); unset: the game draws its own */
 diff --git a/runtime/win32hle/wsock32.c b/runtime/win32hle/wsock32.c
-index 4a58127..229bd1c 100644
+index 4a58127..5a40082 100644
 --- a/runtime/win32hle/wsock32.c
 +++ b/runtime/win32hle/wsock32.c
 @@ -14,6 +14,18 @@
@@ -6626,7 +6626,7 @@ index 4a58127..229bd1c 100644
      RET(0, 2);
  }
  static void w_WSACleanup(void)     { RET(0, 0); }
-@@ -130,56 +392,172 @@ static void w_socket(void) {                             /* (af, type, protocol)
+@@ -130,56 +392,174 @@ static void w_socket(void) {                             /* (af, type, protocol)
      if (fd < 0 || fd >= 0x10000) { if (fd >= 0) close(fd); g_wsa_error = wsa_errno(errno); RET(INVALID_SOCKET, 3); }
      if (ipx) g_ipx[fd >> 3] |= (uint8_t)(1 << (fd & 7));
      else g_ipx[fd >> 3] &= (uint8_t)~(1 << (fd & 7));
@@ -6719,6 +6719,7 @@ index 4a58127..229bd1c 100644
  }
 -static void w_listen(void) { if (listen(fd_of(A32(0)), (int)A32(1)) != 0) FAIL(2); RET(0, 2); }
 -static int nettrace(void) { static int on = -1; if (on < 0) on = getenv("HLE_NETTRACE") != NULL; return on; }
++volatile int hle_net_host;                              /* a TCP socket listens: this instance hosts (fix_mpaufteilung.c) */
 +static void w_listen(void) {
 +    int fd = fd_of(A32(0));
 +    if (listen(fd, (int)A32(1)) != 0) FAIL(2);
@@ -6726,6 +6727,7 @@ index 4a58127..229bd1c 100644
 +    if (getsockname(fd, (struct sockaddr *)&a, &l) == 0) netlog("Host: Spielserver wartet auf %s (TCP, socket %x)", nl_ip(&a, pa, sizeof pa), A32(0));
 +    nlsock *n = nl_of(fd);
 +    if (n) n->listening = 1;
++    hle_net_host = 1;
 +    g_nl_session = 1; nl_start_thread();
 +    RET(0, 2);
 +}
@@ -6813,7 +6815,7 @@ index 4a58127..229bd1c 100644
  
  /* Socket options: SOL_SOCKET is 0xFFFF on Winsock, and its option numbers are
   * BSD's own (SO_BROADCAST 0x20, SO_REUSEADDR 4, SO_RCVBUF 0x1002, ...). */
-@@ -188,6 +566,7 @@ static int host_opt(uint32_t level, uint32_t opt, int *hl, int *ho) {
+@@ -188,6 +568,7 @@ static int host_opt(uint32_t level, uint32_t opt, int *hl, int *ho) {
      *hl = SOL_SOCKET;
      switch (opt) {
      case 0x0004: *ho = SO_REUSEADDR; return 1;
@@ -6821,7 +6823,7 @@ index 4a58127..229bd1c 100644
      case 0x0020: *ho = SO_BROADCAST; return 1;
      case 0x1001: *ho = SO_SNDBUF; return 1;
      case 0x1002: *ho = SO_RCVBUF; return 1;
-@@ -205,6 +584,15 @@ static void w_setsockopt(void) {                         /* (s, level, opt, val,
+@@ -205,6 +586,15 @@ static void w_setsockopt(void) {                         /* (s, level, opt, val,
      }
      if (!host_opt(A32(1), A32(2), &hl, &ho)) RET(0, 5);  /* an option a host lacks: accepted */
      if (setsockopt(fd_of(A32(0)), hl, ho, &v, sizeof v) != 0) FAIL(5);
@@ -6837,7 +6839,7 @@ index 4a58127..229bd1c 100644
      RET(0, 5);
  }
  static void w_getsockopt(void) {                         /* (s, level, opt, val, &len) */
-@@ -279,7 +667,20 @@ static void w_gethostbyname(void) {
+@@ -279,7 +669,20 @@ static void w_gethostbyname(void) {
      static __thread guest_hostent *he;
      if (!he) he = (guest_hostent *)hle_alloc(sizeof *he);
      const char *name = ASTR(0);
@@ -6859,7 +6861,7 @@ index 4a58127..229bd1c 100644
      memset(he, 0, sizeof *he);
      he->name = hle_va(he->nm);
      he->aliases = hle_va(&he->none);
-@@ -291,25 +692,40 @@ static void w_gethostbyname(void) {
+@@ -291,25 +694,40 @@ static void w_gethostbyname(void) {
              memcpy(&he->addr[i], h->h_addr_list[i], 4);
              he->lp[i] = hle_va(&he->addr[i]);
          }
@@ -6905,7 +6907,7 @@ index 4a58127..229bd1c 100644
      RETP(he, 1);
  }
  
-@@ -355,35 +771,599 @@ static void w_EnumProtocolsA(void) {
+@@ -355,35 +773,599 @@ static void w_EnumProtocolsA(void) {
      RET(1, 3);
  }
  

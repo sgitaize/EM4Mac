@@ -18,6 +18,8 @@ struct ModProfile {
     /// erfasst – bis dahin keine Einsätze und keine Karte im FMS, nur Fahrzeugstatus)
     var fmsIncidents = true
     var fmsMap = true
+    /// Aufteilung der Wachen im Multiplayer (MPSplit.swift), nil = keine
+    var mpSplit: MPSplitProfile? = nil
 }
 
 /// Eine Mod, wie der Launcher sie für den Start auflöst (Profil plus Rückfälle).
@@ -46,7 +48,8 @@ enum Mods {
                             specsRel: "Specs/fp_params_endless.xml",
                             directScript: "direct_bieberfelde.txt", multiplayerScript: "to_multiplayer.txt",
                             quickstartScript: "quickstart_lst.txt",
-                            dataLayerRel: "1_DATA_FILES", specsMPRel: "Specs/fp_params_endless_mp.xml"),
+                            dataLayerRel: "1_DATA_FILES", specsMPRel: "Specs/fp_params_endless_mp.xml",
+                            mpSplit: MPSplit.bieberfelde),
         // Gerüst, bis der Aufbau von Fuchsburg 2.x bekannt ist
         "FUBMP": ModProfile(title: "Fuchsburg", fmsConfigRel: "1_FMS_TOOL/Emergency_X_FMS_Client/config.json",
                             specsRel: "Specs/fp_params_endless.xml", directScript: "direct_fuchsburg.txt",

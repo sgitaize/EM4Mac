@@ -102,6 +102,7 @@ struct EM4LauncherApp: App {
         if args.contains("--mpcode-test") { MPConfig.cli(args) }                                  // Testhilfe MP-Konfig-Code, ohne Fenster
         if args.contains("--modcatalog-test") { ModCatalog.cli(args) }
         if args.contains("--fmsvehicles-test") { FMSVehicleFile.cli(args) }
+        if args.contains("--mpsplit-test") { MPSplit.cli(args) }                                  // Testhilfe Wachen-Aufteilung, ohne Fenster
         if args.contains("--modimport-test") { ModImport.cli(args) }                              // Testhilfe „Mod hinzufügen“, ohne Fenster
         if args.contains("--bugreport-test") { BugReport.cli() }                                   // Testhilfe Fehlerbericht, ohne Fenster
         if args.contains("--hung-test") { HungGame.cli(args) }                                    // Testhilfe hängendes Spiel, ohne Fenster

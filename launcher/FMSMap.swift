@@ -11,14 +11,17 @@ struct FMSMapSource {
     let title: String
     let dds: String
     let half: Double       // halbe Gelaendebreite in Welteinheiten
+    var mission: String? = nil   // Name aus Specs/campaign.xml (Bieberfelde m01 = „BFE Tutorial“); Sprachschlüssel wie MISSION01 nicht
+    var aliases: [String] = []   // weitere Kartennamen derselben Datei (Bieberfelde: multiplayer.e4m == freeplay.e4m)
     static let quad = (x: 30, y: 0, size: 150)   // Minimap-Quadrat in der 256er-Textur
 
     /// Anzeigename der Karte im FMS (freeplay -> Freeplay, multiplayer -> Mehrspieler, m07 -> Einsatz 7)
     var mapName: String { String(key.split(separator: "/").last ?? "") }
     var label: String {
         let n = mapName.lowercased()
-        if n == "freeplay" { return "Freeplay" }
+        if n == "freeplay" { return aliases.contains("multiplayer") ? "Freeplay / Mehrspieler" : "Freeplay" }
         if n == "multiplayer" { return "Mehrspieler" }
+        if let m = mission { return m }
         if n.hasPrefix("m"), let d = Int(n.dropFirst().prefix(while: \.isNumber)) {
             return "Einsatz \(d)" + String(n.dropFirst().drop(while: \.isNumber))
         }
@@ -45,10 +48,18 @@ struct FMSMapSource {
             }
             if names.isEmpty { continue }
             names.sort { rank($0.lowercased()) < rank($1.lowercased()) }
-            return names.map { n in
-                let e4m = dir + "/" + (lower[n.lowercased() + ".e4m"] ?? n + ".e4m")
-                return FMSMapSource(key: pre + "/" + n, title: title, dds: dir + "/" + n + ".dds", half: Double((terrainSize(e4m) ?? 513) - 1) * 32)
+            let missions = campaignNames(dir + "/../Specs/campaign.xml")
+            func path(_ n: String, _ ext: String) -> String { dir + "/" + (lower[n.lowercased() + ext] ?? n + ext) }
+            var out: [FMSMapSource] = []
+            for n in names {
+                // byte-gleiche Karte (Gelände + Minimap) unter anderem Namen: keine zweite Karte im FMS, nur ein Alias
+                if let i = out.firstIndex(where: { sameFile(path($0.mapName, ".e4m"), path(n, ".e4m")) && sameFile($0.dds, path(n, ".dds")) }) {
+                    out[i].aliases.append(n.lowercased()); continue
+                }
+                out.append(FMSMapSource(key: pre + "/" + n, title: title, dds: path(n, ".dds"), half: Double((terrainSize(path(n, ".e4m")) ?? 513) - 1) * 32,
+                                        mission: missions[n.lowercased()]))
             }
+            return out
         }
         return []
     }
@@ -66,6 +77,38 @@ struct FMSMapSource {
             return FMSMapSource(key: pre + "/" + map, title: title, dds: dds, half: Double(n - 1) * 32)
         }
         return nil
+    }
+
+    /// Kartenname -> Missionsname aus campaign.xml (<mission name="…" map="mod:Maps/m01.e4m" …/>); Namen, die wie ein
+    /// Sprachschlüssel aussehen (nur Großbuchstaben/Ziffern, z. B. MISSION01 im Grundspiel), werden übergangen
+    static func campaignNames(_ path: String) -> [String: String] {
+        guard let t = TextIO.readFile(path) else { return [:] }
+        var out: [String: String] = [:]
+        let el = try! NSRegularExpression(pattern: "<mission\\b[^>]*>", options: [.caseInsensitive])
+        func attr(_ s: String, _ a: String) -> String? {
+            let r = try! NSRegularExpression(pattern: "\\b" + a + "\\s*=\\s*\"([^\"]*)\"", options: [.caseInsensitive])
+            guard let m = r.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)), let g = Range(m.range(at: 1), in: s) else { return nil }
+            return String(s[g])
+        }
+        for m in el.matches(in: t, range: NSRange(t.startIndex..., in: t)) {
+            guard let r = Range(m.range, in: t) else { continue }
+            let s = String(t[r])
+            guard let name = attr(s, "name")?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
+                  name.range(of: "^[A-Z0-9_]+$", options: .regularExpression) == nil,
+                  let map = attr(s, "map") else { continue }
+            let file = (map.split(separator: "/").last.map(String.init) ?? map).lowercased()
+            guard file.hasSuffix(".e4m") else { continue }
+            out[String(file.dropLast(4))] = name
+        }
+        return out
+    }
+
+    /// true, wenn beide Dateien dieselbe Größe und denselben Inhalt haben (nur bei gleicher Größe wird gelesen)
+    static func sameFile(_ a: String, _ b: String) -> Bool {
+        let fm = FileManager.default
+        guard a != b, let sa = (try? fm.attributesOfItem(atPath: a))?[.size] as? Int, let sb = (try? fm.attributesOfItem(atPath: b))?[.size] as? Int,
+              sa == sb, sa > 0 else { return false }
+        return fm.contentsEqual(atPath: a, andPath: b)
     }
 
     /// Hoehenkarten-Groesse aus dem .e4m-Kopf ("EM3M", Version, ..., N, N); Version 0x123: N bei 0x10, 0x124: bei 0x11

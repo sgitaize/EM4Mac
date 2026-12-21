@@ -116,6 +116,10 @@ struct LauncherConfig: Codable {
     var scriptPatchesOff: [String] = []
     /// Skript-Patches, die eingeschaltet sind (IDs) – für Patches mit Standard aus (z. B. Fuchsburg-Schichtwechsel)
     var scriptPatchesOn: [String] = []
+    /// Aufteilung der Wachen im Multiplayer je Mod (Schlüssel: Ordnername in Großbuchstaben), MPSplit.swift
+    var mpSplitByMod: [String: MPSplitSettings] = [:]
+    /// Multiplayer mit Windows-Spielern: Einsatzregler gelten nur im Einzelspiel, die MP-Einsatzdatei bleibt das Original
+    var mpWindowsCompat: Bool = false
 
     init() {}
     init(from d: Decoder) throws {
@@ -146,8 +150,10 @@ struct LauncherConfig: Codable {
         oldAppHintDone = try c.decodeIfPresent(Bool.self, forKey: .oldAppHintDone) ?? def.oldAppHintDone
         scriptPatchesOff = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOff) ?? def.scriptPatchesOff
         scriptPatchesOn = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOn) ?? def.scriptPatchesOn
+        mpSplitByMod = try c.decodeIfPresent([String: MPSplitSettings].self, forKey: .mpSplitByMod) ?? [:]
+        mpWindowsCompat = try c.decodeIfPresent(Bool.self, forKey: .mpWindowsCompat) ?? false
     }
-    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, fmsSyncPeer, haWebhookURL, haEvents, fpsCap, bgFps, specs, specsByMod, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn }
+    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, fmsSyncPeer, haWebhookURL, haEvents, fpsCap, bgFps, specs, specsByMod, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn, mpSplitByMod, mpWindowsCompat }
 
     static func load() -> LauncherConfig {
         guard let d = FileManager.default.contents(atPath: Paths.launcherJSON),

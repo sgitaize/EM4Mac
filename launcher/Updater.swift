@@ -22,7 +22,12 @@ enum Updater {
     /// Läuft irgendein Spielprozess aus dieser App (auch ein vom Terminal gestarteter)?
     static func gameRunning() -> Bool {
         let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
-        p.arguments = ["-f", NSRegularExpression.escapedPattern(for: appPath) + "(\\.prev)?/Contents/MacOS/em4( .*)?$"]
+        // /tmp und /var sind Verknüpfungen auf /private/…: Bundle.main.bundlePath kann die eine, die Befehlszeile des Spiels die
+        // andere Schreibweise tragen (Test-App aus dem Scratchpad, per „open“ gestartet) – beide zulassen
+        var path = appPath
+        if path.hasPrefix("/private/") { path = String(path.dropFirst("/private".count)) }
+        let pre = path.hasPrefix("/tmp/") || path.hasPrefix("/var/") || path.hasPrefix("/etc/") ? "(/private)?" : ""
+        p.arguments = ["-f", pre + NSRegularExpression.escapedPattern(for: path) + "(\\.prev)?/Contents/MacOS/em4( .*)?$"]
         p.standardOutput = FileHandle.nullDevice; p.standardError = FileHandle.nullDevice
         do { try p.run() } catch { return false }
         p.waitUntilExit(); return p.terminationStatus == 0

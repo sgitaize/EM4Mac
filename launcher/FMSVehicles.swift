@@ -44,6 +44,10 @@ struct FMSVehicleFile {
     let path: String
     private var lastMtime: Double = -1
     private(set) var positions: [FMSVehiclePos] = []
+    /// Täter (Spielzeile "!taeter <flieht 0/1>", src/fix_fmsvehicles.c), getrennt von den Fahrzeugen
+    private(set) var suspects: [FMSVehiclePos] = []
+    /// Opfer (Spielzeile "!opfer <1 verletzt | 2 bewusstlos | 3 tot>")
+    private(set) var victims: [FMSVehiclePos] = []
     private(set) var stamp: Double = 0          // Zeit aus der ersten Zeile (vom Spiel)
     private(set) var changed = false
     init(path: String) { self.path = path }
@@ -53,13 +57,17 @@ struct FMSVehicleFile {
         changed = false
         var st = stat()
         guard stat(path, &st) == 0 else {
-            if !positions.isEmpty { positions = []; changed = true }
+            if !positions.isEmpty || !suspects.isEmpty || !victims.isEmpty { positions = []; suspects = []; victims = []; changed = true }
             lastMtime = -1; return
         }
         let m = Double(st.st_mtimespec.tv_sec) + Double(st.st_mtimespec.tv_nsec) / 1e9
         guard m != lastMtime, let d = FileManager.default.contents(atPath: path) else { return }
         lastMtime = m
-        if let p = FMSVehicleFile.parse(d) { positions = p.list; stamp = p.stamp; changed = true }
+        if let p = FMSVehicleFile.parse(d) {
+            positions = p.list.filter { !$0.name.hasPrefix("!") }; suspects = p.list.filter { $0.name.hasPrefix("!taeter") }
+            victims = p.list.filter { $0.name.hasPrefix("!opfer") }
+            stamp = p.stamp; changed = true
+        }
     }
 
     static func parse(_ d: Data) -> (stamp: Double, list: [FMSVehiclePos])? {

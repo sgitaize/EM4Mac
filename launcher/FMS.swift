@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 import Network
 import CryptoKit
 
-struct FMSVehicle { var log: String; var display: String; var group: String; var status: Int?; var since: Double }
+struct FMSVehicle { var log: String; var display: String; var group: String; var status: Int?; var since: Double; var rest: Int? = nil }   // rest: Ruhezustand aus config.json (Fahrzeuge 6, BMA 0)
 /// Offener Einsatz (src/fix_fmsevents.c schreibt einsaetze.txt): Stichwort/Meldung aus dem Text des Spiels
 struct FMSEvent { var id: Int; var keyword: String; var message: String; var since: Double; var x: Double? = nil; var y: Double? = nil }
 
@@ -80,6 +80,9 @@ final class FMSServer {
     var vehiclesPath: String? { didSet { vehicleFile = vehiclesPath.map { FMSVehicleFile(path: $0) } } }
     private var vehicleFile: FMSVehicleFile?
     private var vpos: [String: FMSVehiclePos] = [:]   // Log-Name -> Position
+    private var suspects: [FMSVehiclePos] = []          // Täter (flüchtige Personen) aus fahrzeuge.txt
+    private var victims: [FMSVehiclePos] = []           // Opfer (verletzt/bewusstlos/tot) aus fahrzeuge.txt
+    private var personSeen: [Int: Double] = [:]          // Objekt-ID -> erstes Auftauchen als Opfer/Täter (Timer auf der Karte)
     /// Karte, die im Spiel läuft (src/fix_fmskarte.c); nil = unbekannt (dann gilt die Auswahl der Seite)
     var gameMapPath: String? { didSet { gameMapFile = gameMapPath.map { FMSGameMapFile(path: $0) } } }
     private var gameMapFile: FMSGameMapFile?
@@ -176,7 +179,7 @@ final class FMSServer {
         for g in names {
             for e in items[g] ?? [] {
                 guard let log = e["log"] else { continue }
-                vehicles[log] = FMSVehicle(log: log, display: e["display"] ?? log, group: g, status: nil, since: 0)
+                vehicles[log] = FMSVehicle(log: log, display: e["display"] ?? log, group: g, status: nil, since: 0, rest: e["state"].flatMap { Int($0) })
                 // Anfangszustand der config.json bewusst nicht uebernommen: unbekannt bis zur Logzeile
                 order[g, default: []].append(log)
             }
@@ -362,7 +365,7 @@ final class FMSServer {
     /// Der Launcher hat einsaetze.txt vorher geleert; die Tails springen ans aktuelle Dateiende.
     func newGame() {
         q.async { [self] in
-            events = [:]; vpos = [:]; gameMap = nil
+            events = [:]; vpos = [:]; suspects = []; victims = []; personSeen = [:]; gameMap = nil
             for k in vehicles.keys { vehicles[k]?.status = nil }
             partieSince = Date().timeIntervalSince1970
             _ = log.readAll(); _ = evlog.readAll()
@@ -377,12 +380,16 @@ final class FMSServer {
             vf.poll(); vehicleFile = vf
             if vf.changed {
                 vpos = FMSVehicleFile.match(logKeys: Array(vehicles.keys), positions: vf.positions)
+                suspects = vf.suspects; victims = vf.victims
+                let now = Date().timeIntervalSince1970, ids = Set((suspects + victims).map(\.id))
+                for i in ids where personSeen[i] == nil { personSeen[i] = now }
+                personSeen = personSeen.filter { ids.contains($0.key) }   // geborgen/festgenommen: Timer weg
                 if let pl = placer, showIncidents { place(pl.positions(vf.positions, now: Date().timeIntervalSince1970)) }
             }
         }
         if var gf = gameMapFile {
             gf.poll(); gameMapFile = gf
-            if gf.changed { gameMap = gf.name.flatMap { n in maps.first { $0.mapName.lowercased() == n } } }
+            if gf.changed { gameMap = gf.name.flatMap { n in maps.first { $0.mapName.lowercased() == n || $0.aliases.contains(n) } } }
         }
         let (evs, evRestarted) = evlog.poll()
         if evRestarted { events = [:] }
@@ -511,6 +518,7 @@ final class FMSServer {
                 if !beds { total += 1 }
                 if let s = v.status, !beds { counts[String(s), default: 0] += 1; known += 1 }
                 var o: [String: Any] = ["id": v.log, "name": v.display, "status": v.status.map { $0 as Any } ?? NSNull(), "since": v.since]
+                if let r = v.rest { o["ruhe"] = r }
                 if showPos, let p = vpos[k] { o["x"] = Int(p.x.rounded()); o["y"] = Int(p.y.rounded()) }
                 vs.append(o)
             }
@@ -531,6 +539,14 @@ final class FMSServer {
             "logFound": log.seen || FileTail.fileID(log.path) != nil,
             "karte": map?.key ?? NSNull(),
             "spielkarte": gameMap?.key ?? NSNull(),   // Fahrzeugpunkte gelten nur auf dieser Karte
+            // Täter auf der Karte (gelbes Symbol auf der Minimap des Spiels), nur solange das Spiel läuft und Einsätze gezeigt werden
+            "taeter": (showIncidents && (gameActive?() ?? true)) ? suspects.map { ["x": Int($0.x.rounded()), "y": Int($0.y.rounded()), "flieht": $0.name.hasSuffix("1"), "seit": personSeen[$0.id] ?? 0] as [String: Any] } : [],
+            "opfer": (showIncidents && (gameActive?() ?? true)) ? victims.filter { !$0.name.hasSuffix(" 1") || $0.name.split(separator: " ").count < 3 }.map { v -> [String: Any] in
+                let f = v.name.split(separator: " ")
+                return ["x": Int(v.x.rounded()), "y": Int(v.y.rounded()), "zustand": f.count > 1 ? Int(f[1]) ?? 1 : 1, "seit": personSeen[v.id] ?? 0]
+            } : [],
+            // Opfer im Einsatzgebiet (alle, auch nicht sichtbare), wie die Anzeige im Spiel; nil = Spiel läuft nicht
+            "opferAnzahl": (showIncidents && (gameActive?() ?? true) && vehicleFile != nil) ? victims.count as Any : NSNull(),
             "abgleich": syncJSON(),
             "einsaetze": showIncidents,
         ]
@@ -577,6 +593,8 @@ final class FMSServer {
         var h = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\n"
         if !extra.contains(where: { $0.lowercased().hasPrefix("cache-control:") }) { h += "Cache-Control: no-store\r\n" }
         h += "Connection: close\r\n"
+        // fremde FMS-Seiten (PWA auf einem anderen Host installiert) dürfen lesen und Marker setzen; Anmeldung läuft dann über ?k=
+        h += "Access-Control-Allow-Origin: *\r\nAccess-Control-Allow-Private-Network: true\r\n"
         for e in extra { h += e + "\r\n" }
         h += "\r\n"
         var out = Data(h.utf8); if !head { out.append(body) }
@@ -588,15 +606,33 @@ final class FMSServer {
         let parts = (lines.first ?? "").split(separator: " ")
         guard parts.count >= 2 else { return send(c, 400, "Bad Request", "text/plain", Data("bad request".utf8)) }
         let method = String(parts[0]), target = String(parts[1])
-        guard ["GET", "HEAD", "POST", "DELETE"].contains(method) else { return send(c, 405, "Method Not Allowed", "text/plain", Data("nur GET".utf8)) }
+        guard ["GET", "HEAD", "POST", "DELETE", "OPTIONS"].contains(method) else { return send(c, 405, "Method Not Allowed", "text/plain", Data("nur GET".utf8)) }
         var headers: [String: String] = [:]
         for l in lines.dropFirst() { if let i = l.firstIndex(of: ":") { headers[l[..<i].lowercased()] = l[l.index(after: i)...].trimmingCharacters(in: .whitespaces) } }
         let comps = URLComponents(string: "http://x" + target)
         let path = comps?.path ?? "/"
         var setCookie: [String] = []
+        if method == "OPTIONS" {   // CORS-Vorabfrage (POST/DELETE mit JSON von einer anderen FMS-Seite)
+            return send(c, 204, "No Content", "text/plain", Data(), extra: ["Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS",
+                        "Access-Control-Allow-Headers: Content-Type, Authorization", "Access-Control-Max-Age: 600"])
+        }
+        if path == "/api/hello", method == "GET" || method == "HEAD" {   // Netzsuche der FMS-Seite: wer bin ich, ohne Anmeldung, ohne Spieldaten
+            let m: [String: Any] = ["fms": "EM4Mac", "name": Host.current().localizedName ?? "Mac", "passwort": !password.isEmpty]
+            return send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: m)) ?? Data(), head: method == "HEAD")
+        }
         if path == "/icon.png", method == "GET" || method == "HEAD" {   // Home-Bildschirm-Symbol: iOS lädt es ohne Anmeldung
             guard let d = FMSServer.iconPNG else { return send(c, 404, "Not Found", "text/plain", Data()) }
             return send(c, 200, "OK", "image/png", d, extra: ["Cache-Control: max-age=86400"], head: method == "HEAD")
+        }
+        if path == "/manifest.webmanifest", method == "GET" || method == "HEAD" {   // Web-App-Manifest (Android/Chrome), ohne Anmeldung
+            // Start-Adresse mit Passwort nur, wenn das mitgegebene stimmt (sonst müsste man sich nach dem Öffnen neu anmelden)
+            let k = comps?.queryItems?.first(where: { $0.name == "k" })?.value
+            let start = (!password.isEmpty && k == password) ? "./?k=" + (k?.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? "") : "./"
+            let m: [String: Any] = ["name": "EM4 FMS", "short_name": "EM4 FMS", "start_url": start, "scope": "./", "display": "standalone",
+                                    "orientation": "any", "background_color": "#0d1117", "theme_color": "#0d1117", "lang": "de",
+                                    "icons": FMSServer.iconPNG == nil ? [] : [["src": "icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any"]]]
+            let d = (try? JSONSerialization.data(withJSONObject: m)) ?? Data("{}".utf8)
+            return send(c, 200, "OK", "application/manifest+json; charset=utf-8", d, extra: ["Cache-Control: no-cache"], head: method == "HEAD")
         }
         if !password.isEmpty {
             var ok = false
@@ -716,7 +752,7 @@ final class FMSServer {
 
 enum FMSPage {
     static let html = #"""
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="EM4 FMS"><meta name="theme-color" content="#0d1117"><link rel="apple-touch-icon" href="icon.png">
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="EM4 FMS"><meta name="theme-color" content="#0d1117"><link rel="apple-touch-icon" href="icon.png"><link rel="manifest" id="mfl" href="manifest.webmanifest">
 <title>EM4Mac FMS – Einsatzübersicht</title>
 <style>
 :root{--bg:#0d1117;--card:#161b22;--line:#263040;--txt:#e6edf3;--dim:#8b98a8;--blue:#2f81f7;--orange:#f0883e;
@@ -726,10 +762,17 @@ html,body{height:100%;margin:0;overflow:hidden}
 body{display:flex;flex-direction:column;background:radial-gradient(1200px 500px at 20% -10%,#14233f 0,#0d1117 60%) #0d1117;color:var(--txt);
   font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;line-height:1.25}
 /* Kopfzeile + Legende: Groesse nur von der Fensterbreite abhaengig, nie unter 13-14 px */
-header{flex:none;display:flex;align-items:center;gap:1.2em;padding:.5em 16px;font-size:clamp(14px,1.05vw,26px);border-bottom:3px solid var(--orange);background:#0a1426;min-width:0}
+header{flex:none;display:flex;align-items:center;gap:1.2em;padding:calc(.5em + env(safe-area-inset-top)) calc(16px + env(safe-area-inset-right)) .5em calc(16px + env(safe-area-inset-left));font-size:clamp(14px,1.05vw,26px);border-bottom:3px solid var(--orange);background:#0a1426;min-width:0}
 h1{margin:0;font-size:1.3em;letter-spacing:.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}h1 b{color:var(--orange)}
 #foot{margin-left:auto;color:var(--dim);font-size:.9em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-#conn{flex:none;font-size:.9em;color:var(--dim);display:flex;align-items:center;gap:.5em}
+#conn{flex:none;font-size:.9em;color:var(--dim);display:flex;align-items:center;gap:.5em;cursor:pointer;padding:.2em .5em;border-radius:.4em;border:1px solid transparent}#conn:hover{border-color:var(--line)}
+#gear{font-size:1.15em;line-height:1;color:var(--txt);opacity:.8}#conn:hover #gear{opacity:1}
+#connpop{display:none;position:fixed;z-index:60;top:calc(3.6em + env(safe-area-inset-top));right:calc(12px + env(safe-area-inset-right));width:min(380px,92vw);max-height:75vh;overflow:auto;flex-direction:column;gap:.55em;padding:.9em;border:1px solid var(--line);border-radius:.7em;background:#11161d;box-shadow:0 8px 30px rgba(0,0,0,.5);font-size:15px}
+#connpop.on{display:flex}#connpop small{color:var(--dim)}#connpop .r{display:flex;gap:.4em}#connpop input:not([type]){flex:1;min-width:0;font:inherit;padding:.4em .55em;border-radius:.4em;border:1px solid var(--line);background:#0d1117;color:var(--txt)}
+#connpop button{font:inherit;font-size:.92em;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:.4em;padding:.4em .7em;cursor:pointer}#connpop button:disabled{opacity:.5}
+#connpop .b{display:flex;flex-wrap:wrap;gap:.4em}#connpop .e{color:var(--dim);font-size:.88em;min-height:1.1em}#connpop .cl{display:flex;flex-direction:column;gap:.35em}
+#connpop .fh{display:flex;flex-direction:column;align-items:flex-start;text-align:left}#connpop .fh span{font-size:.82em;color:var(--dim)}#connpop .fh.cur{border-color:var(--orange,#f0883e)}
+#connpop .pl{display:flex;align-items:center;gap:.5em;padding-top:.4em;border-top:1px solid var(--line)}#connpop .pl input{width:1.2em;height:1.2em}
 #dot{width:.7em;height:.7em;border-radius:50%;background:#6e7681}.on #dot{background:#3fb950;box-shadow:0 0 8px #3fb950}
 #legend{flex:none;display:grid;grid-template-columns:repeat(9,1fr);gap:.45em;padding:.55em 16px;font-size:clamp(13px,.82vw,20px)}
 .lg{display:flex;align-items:center;gap:.5em;min-width:0;background:var(--card);border:1px solid var(--line);border-left:.35em solid var(--sc);border-radius:.45em;padding:.3em .6em .3em .4em}
@@ -765,8 +808,16 @@ body.nofms #legend,body.nofms #empty{display:none!important}
 /* Offene Einsaetze: Leiste unter der Kopfzeile, hoechstens zwei Zeilen, aelteste zuerst */
 #events{flex:none;display:flex;flex-wrap:wrap;gap:.45em;padding:.55em 16px 0;font-size:clamp(13px,.95vw,22px);max-height:calc(2*2.5em + .45em + .55em);overflow:hidden}
 #events .none{color:var(--dim);padding:.35em 0}
+#inst{flex:none;display:flex;align-items:center;gap:.8em;margin:.55em 16px 0;padding:.6em .8em;border:1px solid var(--orange,#f0883e);border-radius:.6em;background:#1c1a14;font-size:clamp(13px,.95vw,18px)}
+#inst[hidden]{display:none}#inst img{width:2.6em;height:2.6em;border-radius:.6em;flex:none}#inst div{flex:1;line-height:1.35}#inst b{display:block}
+#inst kbd{font:inherit;font-weight:700;padding:0 .3em;border:1px solid var(--line);border-radius:.3em;background:#0d1117}
+#inst button{font:inherit;font-size:.9em;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:.4em;padding:.3em .7em;cursor:pointer;flex:none}
+#opfercount{flex:none;color:#ffb3ad;font-weight:600;font-size:.85em;padding:.2em .6em;border:1px solid #f8514966;border-radius:.4em;margin-left:auto}
 .ev{display:flex;align-items:center;gap:.6em;min-width:0;max-width:100%;background:#2a1517;border:1px solid #5c2a2e;border-left:.35em solid var(--red);border-radius:.45em;padding:0 .7em 0 .55em;height:2.5em}
 .ev b{color:#ffd7d4;white-space:nowrap;font-weight:700;letter-spacing:.02em}
+.ev.go{cursor:pointer}.ev.go:hover{border-color:#f0883e}
+.pt.hl{z-index:4;animation:none}.pt.hl::before{content:"";position:absolute;left:50%;top:50%;width:1em;height:1em;margin:-.5em 0 0 -.5em;border-radius:50%;border:3px solid #f0c040;animation:hlr 1.1s ease-out infinite}
+@keyframes hlr{0%{transform:scale(1);opacity:1}100%{transform:scale(4.5);opacity:0}}
 .ev span{color:#c9b4b3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ev time{color:var(--dim);font-variant-numeric:tabular-nums;white-space:nowrap}
 .ev.new{animation:evnew 1s 5}@keyframes evnew{50%{background:#5c1d22}}
@@ -801,8 +852,10 @@ body.nofms #legend,body.nofms #empty{display:none!important}
 .keys i:nth-child(3) b{animation:bl .4s infinite}
 .keys s{display:block;width:calc(var(--u)*.075);height:calc(var(--u)*.02);border-radius:4px;background:#5ee07a}
 /* Karte (Reiter): Minimap + Einsatzpunkte + eigene Marker */
-#tab{flex:none;display:none;font:inherit;font-size:.9em;color:var(--txt);background:var(--card);border:1px solid var(--line);border-radius:.45em;padding:.25em .8em;cursor:pointer}
-#tab.has{display:block}#tab:hover{border-color:var(--orange)}
+#tab{flex:none;display:none;gap:0;border:1px solid var(--line);border-radius:.5em;overflow:hidden;background:var(--card)}
+#tab.has{display:flex}#tab button{font:inherit;font-size:.9em;color:var(--dim);background:transparent;border:0;padding:.3em .9em;cursor:pointer;white-space:nowrap}
+#tab button+button{border-left:1px solid var(--line)}#tab button.on{color:#0d1117;background:var(--orange);font-weight:700}#tab button:not(.on):hover{color:var(--txt)}
+#zc .bd{display:none;width:auto!important;padding:0 .7em!important;font-size:.85em!important;font-weight:700;white-space:nowrap}body.mapfull #zc .bd{display:block}
 #mapview{flex:1;min-height:0;display:none;gap:16px;padding:10px 16px 12px;font-size:clamp(13px,.95vw,20px)}
 body.map #legend,body.map #main,body.map #empty{display:none!important}body.map #mapview{display:flex}
 #mapbox{position:relative;flex:none;aspect-ratio:1;height:100%;max-width:70%;max-height:600px;background:#0a0f16;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair}
@@ -814,6 +867,16 @@ body.mapfull #mapbox{position:fixed;inset:0;z-index:40;max-width:none;max-height
 body.mapfull #zc{top:calc(.5em + env(safe-area-inset-top));right:calc(.5em + env(safe-area-inset-right))}
 body.mapfull #mapside{position:fixed;z-index:41;top:0;bottom:0;left:0;width:min(330px,80vw);padding:calc(10px + env(safe-area-inset-top)) 12px 12px calc(12px + env(safe-area-inset-left));background:rgba(13,17,23,.92);border-right:1px solid var(--line);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
 body.mapfull.sidehide #mapside{display:none}
+#fsinfo{display:none}
+body.mapfull.fsinfo #fsinfo{display:flex;flex-direction:column;gap:.7em;position:fixed;z-index:41;top:0;bottom:0;right:0;width:var(--fsw);overflow:auto;padding:calc(10px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 12px 12px;background:rgba(13,17,23,.88);border-left:1px solid var(--line);font-size:clamp(12px,1.05vw,16px);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+body.mapfull.fsinfo #zc{right:calc(var(--fsw) + .5em)}
+#fsinfo h4{margin:0;font-size:.8em;letter-spacing:.06em;text-transform:uppercase;color:var(--dim)}
+#fsinfo .big{font-size:2.4em;font-weight:700;line-height:1;color:#ffb3ad}#fsinfo .big small{font-size:.38em;font-weight:500;color:var(--dim);margin-left:.4em}
+#fsinfo .sub{font-size:.85em;color:var(--dim)}#fsinfo .tt{position:static;transform:none;color:#f2cc0c;font-weight:600}
+#fsinfo .r{display:flex;flex-direction:column;gap:.1em;padding:.45em .55em;border-radius:.45em;background:#161b22;border-left:3px solid var(--kc,#f85149);cursor:pointer}
+#fsinfo .r b{font-size:.95em}#fsinfo .r span{font-size:.82em;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#fsinfo .r em{font-style:normal;font-size:.8em;color:#ffb3ad}
+#fsinfo .chips{display:flex;flex-wrap:wrap;gap:.35em}#fsinfo .chips span{padding:.15em .5em;border-radius:.35em;font-size:.82em;font-weight:600;background:var(--sc,#3b4452);color:#0d1117}
 /* Zeichnungen (Linie/Fläche) */
 #mapz svg.shp{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
 .shp polyline.v{fill:none}.shp .v{stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
@@ -830,13 +893,24 @@ body.mapfull.sidehide #mapside{display:none}
 #zc button{width:1.8em;height:1.8em;font:inherit;font-weight:700;color:var(--txt);background:rgba(13,17,23,.85);border:1px solid var(--line);border-radius:.35em;cursor:pointer;padding:0}
 #zc button:hover{border-color:var(--orange)}
 .pt,.mk{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:2}
-.pt{width:1.1em;height:1.1em;border-radius:50%;background:var(--kc,#f85149);border:2px solid #fff;box-shadow:0 0 0 3px rgba(0,0,0,.45),0 0 14px var(--kc,#f85149);animation:bl 1.2s infinite;pointer-events:none}
+.pt{width:1.1em;height:1.1em;border-radius:50%;background:var(--kc,#f85149);border:2px solid #fff;box-shadow:0 0 0 3px rgba(0,0,0,.45),0 0 14px var(--kc,#f85149);animation:bl 1.2s infinite;pointer-events:auto;cursor:pointer}
 .mk{min-width:1.7em;height:1.7em;padding:0 .2em;border-radius:.4em;background:rgba(13,17,23,.85);border:1px solid #f0c040;display:flex;align-items:center;justify-content:center;font-size:1em;cursor:pointer;z-index:3}
 .mk:hover,.mk.sel{background:#3a2f0a}
 .fz{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:2;display:flex;align-items:center;gap:.25em;pointer-events:auto;cursor:default}
 .fz i{flex:none;width:.85em;height:.85em;border-radius:50%;background:var(--sc,#3b4452);border:1.5px solid #0d1117;box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}
 .fz b{position:absolute;left:1.1em;white-space:nowrap;font-size:.72em;font-weight:600;color:#e6edf3;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
 #mapbox.nolab .fz b{display:none}
+.tt{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:3;display:flex;align-items:center;pointer-events:auto;cursor:default}
+.tt i{flex:none;width:.8em;height:.8em;transform:rotate(45deg);background:#f2cc0c;border:1.5px solid #0d1117;box-shadow:0 0 0 1.5px #f85149}
+.tt.fl i{animation:bl 1s infinite}
+.op{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:3;display:flex;align-items:center;pointer-events:auto;cursor:default}
+.op i{flex:none;width:.75em;height:.75em;border-radius:2px;background:#f85149;border:1.5px solid #fff;box-shadow:0 0 0 1px #0d1117}
+.op.z2 i{animation:bl 1.4s infinite}.op.z3 i{background:#6e7681}
+.fz,.tt,.op{cursor:pointer}.fz::after,.tt::after,.op::after{content:"";position:absolute;inset:-.6em}.pt::after{content:"";position:absolute;inset:-1.1em;border-radius:50%}
+#pop .ol{display:flex;flex-direction:column;gap:.15em;max-height:12em;overflow:auto;font-size:.85em}
+#pop .ol div{display:flex;gap:.5em;justify-content:space-between}#pop .ol .z2{color:#ff7b72}#pop .ol .z3{color:var(--dim)}
+.op b{position:absolute;left:1.05em;white-space:nowrap;font-size:.68em;font-weight:600;color:#ffb3ad;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+.tt b{position:absolute;left:1.1em;white-space:nowrap;font-size:.72em;font-weight:700;color:#f2cc0c;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
 #mapside{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #mapside select{align-self:flex-start;font:inherit;padding:.35em .6em;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:.4em}
 #mapside h3{margin:.3em 0 .1em;font-size:.85em;color:#b8c4d4;letter-spacing:.06em;text-transform:uppercase}
@@ -854,17 +928,21 @@ body.mapfull.sidehide #mapside{display:none}
 #pop.on{display:flex}#pop select,#pop input{font:inherit;font-size:.9em;color:var(--txt);background:#0d1117;border:1px solid var(--line);border-radius:.35em;padding:.2em .4em}
 #pop .b{display:flex;gap:.4em;justify-content:flex-end}#pop .e{color:var(--red);font-size:.85em}
 </style></head><body>
-<header><h1>EMERGENCY <b>X</b> &nbsp;Einsatzübersicht</h1><button id="tab" title="Zwischen Fahrzeugstatus und Karte wechseln">Karte</button><div id="foot"></div><div id="conn"><span id="dot"></span><span id="ct">verbinde…</span></div></header>
+<header><h1><b>EM4Mac</b> FMS</h1><div id="tab" title="Ansicht wechseln"><button data-m="0" class="on">▦ FMS-Board</button><button data-m="1">🗺 Karte</button></div><div id="foot"></div><span id="opfercount" hidden title="Wie die Anzeige im Spiel: Opfer, die sich noch im Einsatzgebiet befinden"></span><div id="conn" title="Einstellungen: Verbindung, Netz durchsuchen, Piepton, Bildschirm wach halten"><span id="dot"></span><span id="ct">verbinde…</span><span id="gear" aria-label="Einstellungen">⚙︎</span></div></header>
+<div id="inst" hidden></div><div id="connpop"></div>
 <div id="events"></div>
 <div id="legend"></div>
-<div id="alarm"><div class="pager"><div class="shell"><div class="win"><span class="brand">EMERGENCY X</span><div class="lcd"><div id="pk"></div><div id="pm"></div></div></div>
+<div id="alarm"><div class="pager"><div class="shell"><div class="win"><span class="brand">EM4Mac FMS</span><div class="lcd"><div id="pk"></div><div id="pm"></div></div></div>
 <div class="keys"><i>&#9664;</i><i>&#9654;</i><i><b></b></i><i><s></s></i></div></div></div></div>
 <div id="empty">Noch keine Fahrzeugmeldungen. Sobald im Spiel eine Karte gestartet wird, erscheinen die Fahrzeuge hier.</div>
 <main id="main"></main>
-<div id="mapview"><div id="mapbox"><div id="mapz"><img id="mapimg" alt=""></div><div id="zc"><button data-z="1" title="Vergrößern">+</button><button data-z="-1" title="Verkleinern">−</button><button data-z="0" title="Ganze Karte">⤢</button><button data-z="v" title="Vollbild ein/aus">⛶</button><button data-z="s" class="fs" title="Seitenleiste ein/aus">☰</button></div><div id="pop"></div><div id="drawbar"><b id="dbT"></b><select id="dbF"></select><input id="dbX" maxlength="120" placeholder="Hinweis (optional)"><button id="dbU">Zurück</button><button id="dbOK">Fertig</button><button id="dbC">Abbrechen</button><span class="e" id="dbE"></span></div></div><div id="mapside"></div></div>
+<div id="mapview"><div id="mapbox"><div id="mapz"><img id="mapimg" alt=""></div><div id="zc"><button data-z="1" title="Vergrößern">+</button><button data-z="-1" title="Verkleinern">−</button><button data-z="0" title="Ganze Karte">⤢</button><button data-z="v" title="Vollbild ein/aus">⛶</button><button data-z="s" class="fs" title="Seitenleiste ein/aus">☰</button><button data-z="b" class="bd" title="Zurück zum FMS-Board">▦ FMS-Board</button></div><div id="pop"></div><div id="drawbar"><b id="dbT"></b><select id="dbF"></select><input id="dbX" maxlength="120" placeholder="Hinweis (optional)"><button id="dbU">Zurück</button><button id="dbOK">Fertig</button><button id="dbC">Abbrechen</button><span class="e" id="dbE"></span></div></div><div id="mapside"></div><div id="fsinfo"></div></div>
 <script>
 const C={1:"#4ade80",2:"#15a34a",3:"#facc15",4:"#fb923c",5:"#f87171",6:"#6e7681",7:"#c084fc",8:"#60a5fa",9:"#22d3ee"};
 let names={},last=null;
+// ---- Host: die Seite kann die Daten eines anderen FMS anzeigen (Adresse gespeichert); leer = dieser Rechner ----
+let BASE="",HKEYS={};try{BASE=localStorage.getItem("fmsHost")||"";HKEYS=JSON.parse(localStorage.getItem("fmsHostKeys")||"{}")}catch(e){}
+function hostQuery(){const q=new URLSearchParams(location.search);if(BASE){q.delete("k");if(HKEYS[BASE])q.set("k",HKEYS[BASE])}return q}
 function el(t,c,x){const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e}
 function bedColor(b){return b<=0?"#f87171":b<=2?"#fb923c":b<=4?"#facc15":"#4ade80"}
 function ago(s){if(!s)return"";const d=Math.max(0,Math.round(Date.now()/1000-s));return d<60?d+" s":d<3600?Math.floor(d/60)+" min":Math.floor(d/3600)+" h"}
@@ -963,6 +1041,11 @@ function layout(){
           r.title=v.name+" – "+st;
           const n=el("div","n");n.append(el("b","",v.name));if(d.full)n.append(el("small","",st));
           r.append(el("i","",has?b:"–"),n);if(d.lv<2)r.append(el("time","",""));s.append(r);continue}
+        if(v.ruhe!=null&&![1,2,6].includes(+v.ruhe)){   // Melder (BMA): keine Statuszahl, nur ausgelöst / in Ruhe
+          const al=v.status!=null&&+v.status!==+v.ruhe,st=al?"ausgelöst":"in Ruhe";
+          const r=el("div","v "+(al?"s7":"s0"));r.style.setProperty("--sc",al?"#f85149":"#3b4452");r.title=v.name+" – "+st+(al?" · seit "+ago(v.since):"");
+          const n=el("div","n");n.append(el("b","",v.name));if(d.full)n.append(el("small","",st));
+          r.append(el("i","",al?"!":"–"),n);if(d.lv<2)r.append(el("time","",al?ago(v.since):""));s.append(r);continue}
         const r=el("div","v "+(v.status?"s"+v.status:"s0"));r.style.setProperty("--sc",C[v.status]||"#3b4452");
         const st=v.status?(names[v.status]||""):"noch keine Meldung";
         // Status 2 (einsatzbereit auf Wache) ist der Normalfall: keine Zeit dazu
@@ -981,18 +1064,93 @@ if(window.ResizeObserver)new ResizeObserver(relayout).observe(document.getElemen
 let skew=0,seenEv=null,alarmQ=[],alarmT=0;
 function dur(s){const d=Math.max(0,Math.floor(Date.now()/1000+skew-s)),m=Math.floor(d/60);
   return m<60?m+":"+String(d%60).padStart(2,"0"):Math.floor(m/60)+" h "+String(m%60).padStart(2,"0")+" min"}
+// ---- Als App installieren: Hinweis je Gerät (iPad/iPhone: Safari „Zum Home-Bildschirm“, Android: Chrome-Menü) ----
+(function(){const q=new URLSearchParams(location.search).get("k");if(q)document.getElementById("mfl").href="manifest.webmanifest?k="+encodeURIComponent(q);
+  const sa=navigator.standalone||matchMedia("(display-mode: standalone)").matches||matchMedia("(display-mode: fullscreen)").matches;
+  let off=false;try{off=localStorage.getItem("fmsInstallHinweis")==="aus"}catch(e){}
+  const ua=navigator.userAgent,ios=/iPad|iPhone|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),and=/Android/i.test(ua);
+  if(sa||off||!(ios||and))return;
+  const pad=/iPad/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1),box=document.getElementById("inst"),tx=el("div");
+  const share="<kbd>Teilen ⬆︎</kbd>";
+  if(ios)tx.innerHTML="<b>Als App auf "+(pad?"dem iPad":"dem iPhone")+" nutzen</b>In Safari "+(pad?"oben rechts":"unten")+" auf "+share+" tippen, dann <kbd>Zum Home-Bildschirm</kbd> → <kbd>Hinzufügen</kbd>. Danach startet das FMS wie eine App im Vollbild, ohne Adressleiste.";
+  else tx.innerHTML="<b>Als App auf dem Android-Gerät nutzen</b>In Chrome oben rechts auf <kbd>⋮</kbd> tippen, dann <kbd>Zum Startbildschirm hinzufügen</kbd> (oder <kbd>App installieren</kbd>). Das FMS liegt dann als Symbol auf dem Startbildschirm.";
+  const ic=el("img");ic.src="icon.png";ic.alt="";ic.onerror=()=>ic.remove();
+  const later=el("button","","Später"),never=el("button","","Nicht mehr zeigen");
+  later.onclick=()=>{box.hidden=true;relayout()};never.onclick=()=>{try{localStorage.setItem("fmsInstallHinweis","aus")}catch(e){}box.hidden=true;relayout()};
+  box.replaceChildren(ic,tx,later,never);box.hidden=false;relayout()})();
+// Einsatz aus der Liste: zur Karte, hinzoomen, Punkt hervorheben (8 s pulsierend) und Details öffnen
+let HL=null,HLT=0;
+function showEvent(e){HL=e.id;clearTimeout(HLT);HLT=setTimeout(()=>{HL=null;renderMap()},8000);
+  if(!document.body.classList.contains("map"))setMode(true);
+  const go=(n)=>{if(!mapInfo||!document.getElementById("mapz").clientWidth){if(n<20)setTimeout(()=>go(n+1),150);return}
+    if(ZM.z<3)zoomTo(3);centerOn(e.x,e.y);renderMap();setTimeout(()=>showObj({kind:"ev",o:e},.5,.42),250)};
+  go(0)}
 function renderEvents(){
   const box=document.getElementById("events"),evs=(last&&last.events)||[];
+  const oc=document.getElementById("opfercount");if(oc){const n=last&&last.opferAnzahl;oc.hidden=n==null;oc.textContent="Opfer im Einsatzgebiet: "+(n==null?"–":n)}
   if(!evs.length){box.replaceChildren(el("div","none",(last&&last.einsaetze===false)?"Einsätze werden für diese Mod im FMS noch nicht angezeigt (nur Fahrzeugstatus).":"Keine offenen Einsätze"));return}
-  box.replaceChildren(...evs.map(e=>{const d=el("div","ev"+(Date.now()/1000+skew-e.since<5?" new":""));
-    d.title=e.keyword+(e.message?" – "+e.message:"");d.append(el("b","",e.keyword));
+  box.replaceChildren(...evs.map(e=>{const d=el("div","ev"+(Date.now()/1000+skew-e.since<5?" new":"")+(e.x!=null&&mapInfo?" go":""));
+    d.title=e.keyword+(e.message?" – "+e.message:"")+(e.x!=null&&mapInfo?" – antippen: auf der Karte zeigen":"");d.append(el("b","",e.keyword));
+    if(e.x!=null&&mapInfo)d.onclick=()=>showEvent(e);
     if(e.message)d.append(el("span","",e.message));d.append(el("time","",dur(e.since)));return d}));
 }
+// ---- Melder-Piepton (Standard aus): Web Audio, auf iPad erst nach einer Berührung hörbar ----
+let PIEP=false,AC=null;try{PIEP=localStorage.getItem("fmsPiep")==="an"}catch(e){}
+function acUnlock(){try{AC=AC||new (window.AudioContext||window.webkitAudioContext)();if(AC.state==="suspended")AC.resume()}catch(e){}}
+addEventListener("pointerdown",()=>{if(PIEP)acUnlock()},{passive:true});
+function piep(){if(!PIEP)return;acUnlock();if(!AC)return;const t0=AC.currentTime+.02,g=AC.createGain();g.connect(AC.destination);g.gain.value=0;
+  const o=AC.createOscillator();o.type="square";o.connect(g);
+  for(let i=0;i<3;i++){const s=t0+i*.6;o.frequency.setValueAtTime(1100,s);o.frequency.setValueAtTime(850,s+.25);   // Zweiton wie ein Funkmelder
+    g.gain.setValueAtTime(.12,s);g.gain.setValueAtTime(0,s+.5)}
+  o.start(t0);o.stop(t0+1.9)}
+// ---- Bildschirm wach halten (Standard aus): Wake Lock nur mit https, sonst stummes Endlos-Video (2 s, 16x16) ----
+let WACH=false,WL=null,WV=null;try{WACH=localStorage.getItem("fmsWach")==="an"}catch(e){}
+const WACH_MP4="data:video/mp4;base64,AAAAIGZ0eXBpc29tAAACAGlzb21pc28yYXZjMW1wNDEAAAMrbW9vdgAAAGxtdmhkAAAAAAAAAAAAAAAAAAAD6AAAB9AAAQAAAQAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgAAAlV0cmFrAAAAXHRraGQAAAADAAAAAAAAAAAAAAABAAAAAAAAB9AAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAABAAAAAABAAAAAQAAAAAAAkZWR0cwAAABxlbHN0AAAAAAAAAAEAAAfQAAAAAAABAAAAAAHNbWRpYQAAACBtZGhkAAAAAAAAAAAAAAAAAABAAAAAgABVxAAAAAAALWhkbHIAAAAAAAAAAHZpZGUAAAAAAAAAAAAAAABWaWRlb0hhbmRsZXIAAAABeG1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAAThzdGJsAAAAuHN0c2QAAAAAAAAAAQAAAKhhdmMxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABFUxhdmM2Mi4yOC4xMDIgbGlieDI2NAAAAAAAAAAAAAAAGP//AAAALmF2Y0MBQsAK/+EAFmdCwArZHsBEAAADAAQAAAMACDxImSABAAVoy4PLIAAAABBwYXNwAAAAAQAAAAEAAAAUYnRydAAAAAAAAApAAAAAAAAAABhzdHRzAAAAAAAAAAEAAAACAABAAAAAABRzdHNzAAAAAAAAAAEAAAABAAAAHHN0c2MAAAAAAAAAAQAAAAEAAAACAAAAAQAAABxzdHN6AAAAAAAAAAAAAAACAAAChgAAAAoAAAAUc3RjbwAAAAAAAAABAAADWwAAAGJ1ZHRhAAAAWm1ldGEAAAAAAAAAIWhkbHIAAAAAAAAAAG1kaXJhcHBsAAAAAAAAAAAAAAAALWlsc3QAAAAlqXRvbwAAAB1kYXRhAAAAAQAAAABMYXZmNjIuMTIuMTAyAAAACGZyZWUAAAKYbWRhdAAAAnAGBf//bNxF6b3m2Ui3lizYINkj7u94MjY0IC0gY29yZSAxNjUgcjMyMjIgYjM1NjA1YSAtIEguMjY0L01QRUctNCBBVkMgY29kZWMgLSBDb3B5bGVmdCAyMDAzLTIwMjUgLSBodHRwOi8vd3d3LnZpZGVvbGFuLm9yZy94MjY0Lmh0bWwgLSBvcHRpb25zOiBjYWJhYz0wIHJlZj0zIGRlYmxvY2s9MTowOjAgYW5hbHlzZT0weDE6MHgxMTEgbWU9aGV4IHN1Ym1lPTcgcHN5PTEgcHN5X3JkPTEuMDA6MC4wMCBtaXhlZF9yZWY9MSBtZV9yYW5nZT0xNiBjaHJvbWFfbWU9MSB0cmVsbGlzPTEgOHg4ZGN0PTAgY3FtPTAgZGVhZHpvbmU9MjEsMTEgZmFzdF9wc2tpcD0xIGNocm9tYV9xcF9vZmZzZXQ9LTIgdGhyZWFkcz0xIGxvb2thaGVhZF90aHJlYWRzPTEgc2xpY2VkX3RocmVhZHM9MCBucj0wIGRlY2ltYXRlPTEgaW50ZXJsYWNlZD0wIGJsdXJheV9jb21wYXQ9MCBjb25zdHJhaW5lZF9pbnRyYT0wIGJmcmFtZXM9MCB3ZWlnaHRwPTAga2V5aW50PTI1MCBrZXlpbnRfbWluPTEgc2NlbmVjdXQ9NDAgaW50cmFfcmVmcmVzaD0wIHJjX2xvb2thaGVhZD00MCByYz1jcmYgbWJ0cmVlPTEgY3JmPTIzLjAgcWNvbXA9MC42MCBxcG1pbj0wIHFwbWF4PTY5IHFwc3RlcD00IGlwX3JhdGlvPTEuNDAgYXE9MToxLjAwAIAAAAAOZYiEBb///w9FAAFPf4AAAAAGQZo4CvqA";
+function wachVideo(){if(!WV){WV=document.createElement("video");WV.muted=true;WV.loop=true;WV.playsInline=true;WV.setAttribute("playsinline","");WV.setAttribute("muted","");
+    WV.src=WACH_MP4;WV.style.cssText="position:fixed;left:0;bottom:0;width:2px;height:2px;opacity:.01;pointer-events:none";document.body.append(WV)}
+  const p=WV.play();if(p&&p.catch)p.catch(()=>{})}
+function wachAn(){if(!WACH)return;if(navigator.wakeLock&&window.isSecureContext){if(WL&&!WL.released)return;navigator.wakeLock.request("screen").then(l=>{WL=l}).catch(wachVideo)}else wachVideo()}
+function wachAus(){try{if(WL)WL.release()}catch(e){}WL=null;if(WV){WV.pause();WV.remove();WV=null}}
+addEventListener("pointerdown",()=>{if(WACH&&(!WV||WV.paused)&&!WL)wachAn()},{passive:true});   // iPad: Video erst nach einer Berührung
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")wachAn()});
+wachAn();
+// ---- Verbindung: Host wählen, Netz durchsuchen, Piepton ----
+function hostLabel(b){return b?b.replace(/^https?:\/\//,"").replace(/\/$/,""):"dieser Rechner ("+location.host+")"}
+function normHost(s){s=s.trim();if(!s)return"";if(!/^https?:\/\//.test(s))s="http://"+s;if(!/:\d+(\/|$)/.test(s.replace(/^https?:\/\//,"")))s=s.replace(/\/?$/,":"+(location.port||"8480"));return s.replace(/\/?$/,"/")}
+async function hello(b,ms){const c=new AbortController(),t=setTimeout(()=>c.abort(),ms||1500);
+  try{const r=await fetch(b+"api/hello",{signal:c.signal,cache:"no-store"});const j=await r.json();return j&&j.fms==="EM4Mac"?j:null}catch(e){return null}finally{clearTimeout(t)}}
+function setHost(b,k){BASE=b;if(b&&k!=null)HKEYS[b]=k;try{localStorage.setItem("fmsHost",b);localStorage.setItem("fmsHostKeys",JSON.stringify(HKEYS))}catch(e){}
+  seenEv=null;alarmQ=[];mapInfo=null;closeConn();tick();if(document.body.classList.contains("map"))loadMap()}
+function closeConn(){document.getElementById("connpop").classList.remove("on")}
+async function pickHost(b){const h=await hello(b,2500),e=document.getElementById("cpE");if(!h){e.textContent="Kein FMS unter "+hostLabel(b);return}
+  let k=HKEYS[b]||"";if(h.passwort&&!k){k=prompt("Passwort für das FMS auf „"+h.name+"“")||"";if(!k)return}setHost(b,k)}
+function openConn(){const p=document.getElementById("connpop"),list=el("div","cl"),inp=el("input"),go=el("button","","Verbinden"),scan=el("button","","Netz durchsuchen"),
+    here=el("button","","Dieser Rechner"),cl=el("button","","Schließen"),e=el("div","e"),pl=el("label","pl"),cb=el("input");e.id="cpE";
+  inp.placeholder="IP oder Name, z. B. 192.168.1.20";inp.value=BASE?hostLabel(BASE):"";inp.autocapitalize="off";inp.spellcheck=false;
+  go.onclick=()=>{const b=normHost(inp.value);if(b)pickHost(b)};inp.onkeydown=k=>{if(k.key==="Enter")go.onclick()};
+  here.onclick=()=>setHost("");cl.onclick=closeConn;
+  const add=(b,h)=>{if(list.querySelector('[data-b="'+b+'"]'))return;const r=el("button","fh");r.dataset.b=b;r.append(el("b","",h.name),el("span","",hostLabel(b)+(h.passwort?" · Passwort":"")));
+    if(b===BASE||(!BASE&&b===location.origin+"/"))r.classList.add("cur");r.onclick=()=>pickHost(b===location.origin+"/"?"":b);list.append(r)};
+  scan.onclick=async()=>{const m=/^(\d+\.\d+\.\d+)\.\d+$/.exec(location.hostname)||/^(\d+\.\d+\.\d+)\.\d+$/.exec(hostLabel(BASE).split(":")[0]);
+    if(!m){e.textContent="Netz unbekannt – bitte die Seite einmal über die IP-Adresse öffnen";return}
+    const port=location.port||"8480",ips=[];for(let i=1;i<255;i++)ips.push(m[1]+"."+i);let n=0,found=0;scan.disabled=true;
+    const step=async()=>{while(ips.length){const ip=ips.shift(),b="http://"+ip+":"+port+"/",h=await hello(b,1200);n++;e.textContent="Suche… "+n+"/254";if(h){found++;add(b,h)}}};
+    await Promise.all(Array.from({length:24},step));scan.disabled=false;e.textContent=found?found+" FMS gefunden":"Kein FMS gefunden (läuft das Spiel mit FMS?)"};
+  cb.type="checkbox";cb.checked=PIEP;cb.onchange=()=>{PIEP=cb.checked;try{localStorage.setItem("fmsPiep",PIEP?"an":"aus")}catch(x){}if(PIEP){acUnlock();piep()}};
+  pl.append(cb,el("span","","Melder-Piepton bei neuem Einsatz"));
+  const wl=el("label","pl"),wc=el("input");wc.type="checkbox";wc.checked=WACH;
+  wc.onchange=()=>{WACH=wc.checked;try{localStorage.setItem("fmsWach",WACH?"an":"aus")}catch(x){}if(WACH)wachAn();else wachAus()};
+  wl.append(wc,el("span","","Bildschirm wach halten (Gerät schläft nicht ein)"));
+  const row=el("div","r");row.append(inp,go);const b2=el("div","b");b2.append(scan,here,cl);
+  p.replaceChildren(el("b","","Verbindung"),el("small","","Verbunden mit: "+hostLabel(BASE)),row,b2,e,list,pl,wl);p.classList.add("on");
+  hello(location.origin+"/",1500).then(h=>{if(h)add(location.origin+"/",h)});if(BASE)hello(BASE,1500).then(h=>{if(h)add(BASE,h)})}
+addEventListener("click",ev=>{if(!ev.target.closest("#connpop,#conn"))closeConn()});
+document.getElementById("conn").addEventListener("click",ev=>{ev.stopPropagation();const p=document.getElementById("connpop");p.classList.contains("on")?closeConn():openConn()});
 function nextAlarm(){
   const a=document.getElementById("alarm"),e=alarmQ.shift();
   if(!e){a.classList.remove("on");alarmT=0;return}
   document.getElementById("pk").textContent=e.keyword;document.getElementById("pm").textContent=e.message||"";
-  a.classList.add("on");alarmT=setTimeout(nextAlarm,5000);
+  a.classList.add("on");piep();alarmT=setTimeout(nextAlarm,5000);
 }
 function checkAlarm(j){
   const ids=new Set((j.events||[]).map(e=>e.id));
@@ -1010,7 +1168,7 @@ function render(j){
   if(j.spielkarte&&j.spielkarte!==spielKarte){spielKarte=j.spielkarte;
     if(mapSel!==spielKarte){mapSel=spielKarte;try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}
       if(document.body.classList.contains("map"))loadMap()}}
-  checkAlarm(j);renderEvents();if(!document.getElementById("pop").classList.contains("on"))renderMap();
+  checkAlarm(j);renderEvents();renderMap();renderFsInfo();   // Punkte laufen auch bei offenem Popup weiter (#pop liegt außerhalb von #mapz)
   const lg=document.getElementById("legend");lg.replaceChildren();
   for(let s=1;s<=9;s++){const n=j.counts[s]||0,d=el("div","lg"+(n?"":" z"));d.style.setProperty("--sc",C[s]);d.append(el("i","",s),el("span","",names[s]||""),el("em","",n));lg.append(d)}
   document.body.classList.toggle("nofms",j.fms===false);
@@ -1020,8 +1178,8 @@ function render(j){
   layout();
 }
 async function tick(){
-  try{const r=await fetch("state.json"+location.search,{cache:"no-store"});if(!r.ok)throw 0;render(await r.json());
-    document.body.classList.add("on");document.getElementById("ct").textContent="live"}
+  try{const r=await fetch(BASE+"state.json"+(hostQuery().toString()?"?"+hostQuery():""),{cache:"no-store"});if(!r.ok)throw 0;render(await r.json());
+    document.body.classList.add("on");document.getElementById("ct").textContent=BASE?"live · "+hostLabel(BASE):"live"}
   catch(e){document.body.classList.remove("on");document.getElementById("ct").textContent="Verbindung verloren"}
 }
 tick();setInterval(tick,1500);
@@ -1034,7 +1192,7 @@ const KC={feuer:"#f85149",rettung:"#f0f6fc",polizei:"#2f81f7",technik:"#facc15",
 let mapInfo=null,markers=[],selMk=null;
 const api=p=>p+location.search;
 let mapSel=null,spielKarte=null;try{mapSel=localStorage.getItem("fmsKarteWahl")}catch(e){}
-const mapApi=(p,extra)=>{const q=new URLSearchParams(location.search);if(mapSel)q.set("karte",mapSel);if(extra)for(const k in extra)q.set(k,extra[k]);const s=q.toString();return p+(s?"?"+s:"")};
+const mapApi=(p,extra)=>{const q=hostQuery();if(mapSel)q.set("karte",mapSel);if(extra)for(const k in extra)q.set(k,extra[k]);const s=q.toString();return BASE+p+(s?"?"+s:"")};
 function w2p(x,y){const w=mapInfo.welt;return[(x-w.xmin)/(w.xmax-w.xmin)*100,(w.ymax-y)/(w.ymax-w.ymin)*100]}
 function p2w(px,py){const w=mapInfo.welt;return[w.xmin+px*(w.xmax-w.xmin),w.ymax-py*(w.ymax-w.ymin)]}
 async function loadMap(){
@@ -1044,22 +1202,28 @@ async function loadMap(){
       tilesEl.replaceChildren();document.getElementById("mapbox").classList.toggle("lb",!!j.luftbild);if(!mapInfo||mapInfo.karte!==j.karte||!j.luftbild)zoomTo(1)}
     mapInfo=j;markers=j.marker||[];document.getElementById("tab").classList.add("has");renderMap()}
   catch(e){mapInfo=null;document.getElementById("tab").classList.remove("has");   // Mod ohne Karte (z. B. Fuchsburg): zurück zur Statusansicht
-    if(document.body.classList.contains("map")){document.body.classList.remove("map");document.getElementById("tab").textContent="Karte";relayout()}}
+    if(document.body.classList.contains("map")){document.body.classList.remove("map");tabMark(false);relayout()}}
 }
-function setMode(m){document.body.classList.toggle("map",m);document.getElementById("tab").textContent=m?"Status":"Karte";
+function tabMark(m){for(const b of document.querySelectorAll("#tab button"))b.classList.toggle("on",(b.dataset.m==="1")===!!m)}
+function setMode(m){document.body.classList.toggle("map",m);tabMark(m);
   try{localStorage.setItem("fmsKarte",m?"1":"0")}catch(e){}if(m)loadMap();else{document.body.classList.remove("mapfull");relayout()}}
-document.getElementById("tab").addEventListener("click",()=>setMode(!document.body.classList.contains("map")));
+document.getElementById("tab").addEventListener("click",ev=>{const b=ev.target.closest("button");if(b)setMode(b.dataset.m==="1")});
 function pin(cls,x,y){const d=el("div",cls),[l,t]=w2p(x,y);d.style.left=l+"%";d.style.top=t+"%";return d}
 function renderMap(){
   if(!mapInfo||!document.body.classList.contains("map"))return;
   const box=document.getElementById("mapbox"),img=document.getElementById("mapimg"),pop=document.getElementById("pop");
   const evs=((last&&last.events)||[]),pos=evs.filter(e=>e.x!=null);
   const items=[img,tilesEl,shapeSvg()];
-  for(const e of pos){const d=pin("pt",e.x,e.y);d.style.setProperty("--kc",KC[e.kategorie]||KC.sonst);items.push(d)}
+  MO=[];const reg=(d,kind,o)=>{d.dataset.mo=MO.length;MO.push({kind,o});return d};
+  for(const e of pos){const d=reg(pin("pt"+(e.id===HL?" hl":""),e.x,e.y),"ev",e);d.style.setProperty("--kc",KC[e.kategorie]||KC.sonst);d.title=e.keyword+(e.message?" – "+e.message:"");items.push(d)}
   const fz=[];if(!last||!last.spielkarte||last.spielkarte===mapInfo.karte)   // Punkte nur auf der Karte, die im Spiel läuft
     for(const g of ((last&&last.groups)||[]))if(!g.beds)for(const v of g.vehicles)if(v.x!=null&&(!onlyAct||isAct(v)))fz.push(v);
-  for(const v of fz){const d=pin("fz",v.x,v.y),names=(last&&last.states)||{};d.style.setProperty("--sc",C[v.status]||"#3b4452");
-    d.title=v.name+" – "+(v.status?v.status+" "+(names[v.status]||""):"noch keine Meldung");d.append(el("i"),el("b","",v.name));items.push(d)}
+  for(const v of fz){const d=reg(pin("fz",v.x,v.y),"fz",v),names=(last&&last.states)||{};d.style.setProperty("--sc",C[v.status]||"#3b4452");
+    d.title=v.name+" – "+(v.status?v.status+" "+(names[v.status]||""):"noch keine Meldung");d.append(el("i"));if(onlyAct)d.append(el("b","",v.name));items.push(d)}
+  if(!last||!last.spielkarte||last.spielkarte===mapInfo.karte)for(const s of ((last&&last.taeter)||[])){const d=reg(pin("tt"+(s.flieht?" fl":""),s.x,s.y),"tt",s);
+    d.title=s.flieht?"Flüchtige Person":"Täter";d.append(el("i"));items.push(d)}
+  if(!last||!last.spielkarte||last.spielkarte===mapInfo.karte)for(const o of ((last&&last.opfer)||[])){const z=["","verletzt","bewusstlos","tot"][o.zustand]||"verletzt";
+    const d=reg(pin("op z"+o.zustand,o.x,o.y),"op",o);d.title="Opfer – "+z;d.append(el("i"));items.push(d)}
   box.classList.toggle("nolab",fz.length>40);
   for(const m of markers){if(m.punkte)continue;const d=pin("mk"+(selMk===m.id?" sel":""),m.x,m.y);d.textContent=(SYM[m.symbol]||SYM.text)[0];
     d.title=(SYM[m.symbol]||SYM.text)[1]+(m.text?": "+m.text:"");d.dataset.id=m.id;items.push(d)}
@@ -1079,6 +1243,11 @@ function renderMap(){
   out.push(el("h3","","Offene Einsätze ("+evs.length+")"));
   if(!evs.length)out.push(el("div","hint","keine"));
   for(const e of evs){const r=el("div","row");r.append(el("b","",e.keyword),el("span","",e.message||""),el("small","",e.x!=null?dur(e.since):"ohne Ort"));out.push(r)}
+  const opz=last&&last.opferAnzahl,ops=(last&&last.opfer)||[],tts=(last&&last.taeter)||[];
+  if(opz!=null){const k=n=>ops.filter(o=>o.zustand===n).length;
+    out.push(el("h3","","Opfer im Einsatzgebiet ("+opz+")"));
+    out.push(el("div","hint",[k(1)+" verletzt",k(2)+" bewusstlos",k(3)+" tot"].join(" · ")+(opz>ops.length?" · "+(opz-ops.length)+" nicht sichtbar (z. B. in Gebäuden)":"")))}
+  if(tts.length)out.push(el("div","hint",tts.length+(tts.length===1?" Täter":" Täter")+", davon "+tts.filter(s=>s.flieht).length+" flüchtig"));
   if(fz.length)out.push(el("div","hint",fz.length+" Fahrzeuge auf der Karte"+(fz.length>40?" (Namen beim Überfahren)":"")));
   // aktive Fahrzeuge (nicht 1/2 = frei, nicht 6 = außer Dienst, nicht ohne Meldung): Tippen zeigt das Fahrzeug auf der Karte
   const act=[];for(const g of ((last&&last.groups)||[]))if(!g.beds)for(const v of g.vehicles)if(isAct(v))act.push(v);
@@ -1090,8 +1259,8 @@ function renderMap(){
     if(!act.length)out.push(el("div","hint","keine (Status 1/2 = frei, 6 = außer Dienst)"));
     const names=(last&&last.states)||{};
     act.sort((a,b)=>(a.status-b.status)||String(a.name).localeCompare(String(b.name),"de"));
-    for(const v of act){const r=el("div","row fzr"),b=el("b","st",String(v.status));b.style.background=C[v.status]||"#3b4452";
-      r.append(b,el("span","",v.name),el("small","",(names[v.status]||"")+(v.x==null?" · ohne Ort":"")));
+    for(const v of act){const bma=v.ruhe!=null&&![1,2,6].includes(+v.ruhe),r=el("div","row fzr"),b=el("b","st",bma?"!":String(v.status));b.style.background=bma?"#f85149":C[v.status]||"#3b4452";
+      r.append(b,el("span","",v.name),el("small","",(bma?"ausgelöst":(names[v.status]||""))+(v.x==null?" · ohne Ort":"")));
       if(v.x!=null){r.classList.add("go");r.onclick=()=>centerOn(v.x,v.y)}out.push(r)}}
   out.push(el("h3","","Eigene Marker ("+markers.length+")"));
   if(!markers.length)out.push(el("div","hint","noch keine"));
@@ -1114,7 +1283,8 @@ function renderMap(){
   side.replaceChildren(...out);
 }
 let onlyAct=false;try{onlyAct=localStorage.getItem("fmsNurAktiv")==="1"}catch(e){}
-function isAct(v){return v.status!=null&&![1,2,6].includes(+v.status)}
+// aktiv: Fahrzeuge außer Status 1/2/6; Objekte mit anderem Ruhezustand (BMA: 0 = scharf, 1 = ausgelöst) nur abweichend davon
+function isAct(v){if(v.status==null)return false;if(v.ruhe!=null&&![1,2,6].includes(+v.ruhe))return +v.status!==+v.ruhe;return![1,2,6].includes(+v.status)}
 function centerOn(x,y){const box=document.getElementById("mapbox"),W=box.clientWidth,H=box.clientHeight,[l,t]=w2p(x,y);
   const z=Math.max(ZM.z,mapInfo&&mapInfo.luftbild?4:1);ZM.z=z;const S=SZ();ZM.x=W/2-l/100*S*z;ZM.y=H/2-t/100*S*z;applyZoom()}
 // Import: ein festes Datei-Feld (die Seitenleiste wird laufend neu gebaut, ein Feld darin verlöre die Auswahl)
@@ -1190,11 +1360,13 @@ function updTiles(){
   if(old.length){const t=setTimeout(()=>{for(const o of old)o.remove()},700);keep.forEach(k=>k.addEventListener("load",()=>{},{once:true}));void t}}
 document.getElementById("zc").addEventListener("click",ev=>{ev.stopPropagation();const b=ev.target.closest("button");if(!b)return;
   if(b.dataset.z==="v"){setFull(!document.body.classList.contains("mapfull"));return}
+  if(b.dataset.z==="b"){setFull(false);setMode(false);return}
   if(b.dataset.z==="s"){document.body.classList.toggle("sidehide");return}
   const d=+b.dataset.z;if(!d){ZM.z=1;ZM.x=0;ZM.y=0;applyZoom()}else zoomTo(ZM.z*(d>0?1.6:1/1.6))});
 function setFull(on){const c=document.getElementById("mapbox"),cx=c.clientWidth/2,cy=c.clientHeight/2,S0=SZ();
   const fx=(cx-ZM.x)/(S0*ZM.z),fy=(cy-ZM.y)/(S0*ZM.z);   // Kartenmitte (0..1) bleibt in der Mitte
   document.body.classList.toggle("mapfull",on);if(on&&innerWidth<700)document.body.classList.add("sidehide");
+  renderFsInfo();
   try{localStorage.setItem("fmsVollbild",on?"1":"0")}catch(e){}
   const W=c.clientWidth,H=c.clientHeight,S=SZ();ZM.x=W/2-fx*S*ZM.z;ZM.y=H/2-fy*S*ZM.z;applyZoom()}
 addEventListener("keydown",ev=>{if(ev.key==="Escape"&&document.body.classList.contains("mapfull")&&!document.getElementById("pop").classList.contains("on"))setFull(false)});
@@ -1204,7 +1376,7 @@ document.getElementById("mapbox").addEventListener("wheel",ev=>{if(!mapInfo||!ma
 const PT=new Map();let gest=null;
 function mid(){const a=[...PT.values()];return a.length<2?a[0]:{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}}
 document.getElementById("mapbox").addEventListener("pointerdown",ev=>{
-  if(!mapInfo||!mapInfo.luftbild||(ev.pointerType==="mouse"&&ev.button!==0)||ev.target.closest("#pop,#zc,.mk,#drawbar"))return;
+  if(!mapInfo||!mapInfo.luftbild||(ev.pointerType==="mouse"&&ev.button!==0)||ev.target.closest("#pop,#zc,.mk,#drawbar,.pt,.fz,.tt,.op"))return;
   const r=document.getElementById("mapbox").getBoundingClientRect();PT.set(ev.pointerId,{x:ev.clientX-r.left,y:ev.clientY-r.top});
   if(PT.size===1){dragged=false;gest={sx:ev.clientX,sy:ev.clientY,last:mid()}}else gest={sx:0,sy:0,last:mid(),pinch:true}});
 window.addEventListener("pointermove",ev=>{if(!gest||!PT.has(ev.pointerId))return;
@@ -1217,7 +1389,7 @@ window.addEventListener("pointermove",ev=>{if(!gest||!PT.has(ev.pointerId))retur
   gest.last=m});
 function ptEnd(ev){if(!PT.delete(ev.pointerId))return;if(PT.size)gest.last=mid();else{gest=null;document.getElementById("mapbox").classList.remove("drag")}}
 window.addEventListener("pointerup",ptEnd);window.addEventListener("pointercancel",ptEnd);
-window.addEventListener("resize",()=>applyZoom());
+window.addEventListener("resize",()=>{applyZoom();renderFsInfo()});
 document.getElementById("mapbox").addEventListener("click",ev=>{
   if(dragged){dragged=false;return}   // Ziehen ist kein Klick
   if(!mapInfo||ev.target.closest("#pop,#zc,#drawbar"))return;
@@ -1225,6 +1397,13 @@ document.getElementById("mapbox").addEventListener("click",ev=>{
   const px=(ev.clientX-r.left)/r.width,py=(ev.clientY-r.top)/r.height,mx=(ev.clientX-zr.left)/zr.width,my=(ev.clientY-zr.top)/zr.height;
   if(mx<0||mx>1||my<0||my>1){closePop();return}   // Rand neben der Karte (Vollbild)
   if(DRAW){if(DRAW.pts.length<200)DRAW.pts.push(p2w(mx,my));updDraw();return}
+  let mo=ev.target.closest("[data-mo]");
+  // daneben getippt: nächster Punkt im Fangradius (Finger 34 px, Maus 22 px); Einsätze zählen näher als Fahrzeuge
+  if(!mo&&!ev.target.closest("g.sh,.mk")){const R=(ev.pointerType==="mouse"||matchMedia("(pointer:fine)").matches)?22:34;let best=null,bd=1e9;
+    for(const d of document.querySelectorAll("#mapz [data-mo]")){const b=d.getBoundingClientRect(),dx=b.left+b.width/2-ev.clientX,dy=b.top+b.height/2-ev.clientY;
+      const k=MO[+d.dataset.mo];let dist=Math.hypot(dx,dy)*(k&&k.kind==="ev"?0.6:k&&k.kind==="op"?0.8:1);if(dist<bd){bd=dist;best=d}}
+    if(best&&bd<=R)mo=best}
+  if(mo&&MO[+mo.dataset.mo]){showObj(MO[+mo.dataset.mo],px,py);return}
   const sh=ev.target.closest("g.sh");
   if(sh){const m=markers.find(x=>x.id===sh.dataset.id);if(!m)return;const s=SYM[m.symbol]||SYM.text,p=popAt(px,py),b=el("div","b"),del=el("button","","Löschen"),cl=el("button","","Schließen");
     del.onclick=()=>{closePop();delMarker(m.id)};cl.onclick=closePop;b.append(del,cl);
@@ -1241,6 +1420,40 @@ document.getElementById("mapbox").addEventListener("click",ev=>{
   cl.onclick=closePop;inp.onkeydown=k=>{if(k.key==="Enter")ok.onclick();if(k.key==="Escape")closePop()};
   b.append(ok,cl);p.replaceChildren(el("b","","Marker setzen"),sel,inp,e,b);inp.focus();
 });
+// ---- Klick auf Einsatz/Fahrzeug/Opfer/Täter: Details, beim Einsatz die Opfer im Umkreis ----
+let MO=[];const UMKREIS=1500;   // Spieleinheiten (Karte ~32768 breit): etwa ein Straßenzug
+const ZST=["","verletzt","bewusstlos","tot"];
+function near(x,y,list,r){return list.map(o=>({o,d:Math.hypot(o.x-x,o.y-y)})).filter(a=>a.d<=r).sort((a,b)=>(a.o.seit||0)-(b.o.seit||0))}
+// Vollbild: rechts neben der quadratischen Karte die Lage (Opfer, Täter, Einsätze, aktive Fahrzeuge), wenn genug Platz ist
+function renderFsInfo(){const b=document.body,box=document.getElementById("fsinfo");if(!box)return;
+  const W=innerWidth,H=innerHeight,m=Math.floor((W-Math.min(W,H))/2);
+  const on=b.classList.contains("mapfull")&&b.classList.contains("map")&&m>=170;b.classList.toggle("fsinfo",on);if(!on)return;
+  b.style.setProperty("--fsw",Math.min(m,420)+"px");
+  const out=[],n=last&&last.opferAnzahl,ops=(last&&last.opfer)||[],tts=(last&&last.taeter)||[],evs=((last&&last.events)||[]);
+  if(n!=null){out.push(el("h4","","Opfer im Einsatzgebiet"));const big=el("div","big",String(n));
+    big.append(el("small","",[1,2,3].map(z=>ops.filter(o=>o.zustand===z).length+" "+ZST[z]).join(" · ")));out.push(big)}
+  if(tts.length)out.push(el("div","tt",tts.length+" Täter"+(tts.some(s=>s.flieht)?", "+tts.filter(s=>s.flieht).length+" flüchtig":"")));
+  out.push(el("h4","","Offene Einsätze ("+evs.length+")"));
+  if(!evs.length)out.push(el("div","sub","keine"));
+  for(const e of evs){const r=el("div","r");r.style.setProperty("--kc",KC[e.kategorie]||KC.sonst);r.append(el("b","",e.keyword),el("span","",e.message||""));
+    const k=e.x!=null?near(e.x,e.y,ops,UMKREIS).length:0;r.append(el("em","",dur(e.since)+(e.x==null?" · ohne Ort":k?" · "+k+" Opfer":"")));
+    if(e.x!=null)r.onclick=()=>centerOn(e.x,e.y);out.push(r)}
+  const fz=[];for(const g of ((last&&last.groups)||[]))if(!g.beds)for(const v of g.vehicles)if(isAct(v))fz.push(v);
+  if(fz.length){out.push(el("h4","","Aktive Fahrzeuge ("+fz.length+")"));const names=(last&&last.states)||{},cnt={};for(const v of fz){const k=v.ruhe!=null&&![1,2,6].includes(+v.ruhe)?"BMA":v.status;cnt[k]=(cnt[k]||0)+1}
+    const ch=el("div","chips");for(const s of Object.keys(cnt).sort()){const c=el("span","",(s==="BMA"?"BMA ausgelöst":s)+" · "+cnt[s]);c.style.setProperty("--sc",s==="BMA"?"#f85149":C[s]||"#3b4452");c.title=s==="BMA"?"Brandmeldeanlagen":names[s]||"";ch.append(c)}out.push(ch)}
+  box.replaceChildren(...out)}
+function opferListe(x,y){const ops=near(x,y,(last&&last.opfer)||[],UMKREIS),box=el("div","ol");
+  for(const {o} of ops){const r=el("div","z"+o.zustand);r.append(el("span","",ZST[o.zustand]||"verletzt"),el("span","",o.seit?"liegt seit "+dur(o.seit):""));box.append(r)}
+  return [el("small","",ops.length?"Opfer im Umkreis: "+ops.length+" ("+[1,2,3].map(z=>ops.filter(a=>a.o.zustand===z).length+" "+ZST[z]).join(", ")+")":"Keine Opfer im Umkreis"),...(ops.length?[box]:[])]}
+function showObj(m,px,py){const p=popAt(px,py),o=m.o,cl=el("button","","Schließen"),b=el("div","b");cl.onclick=closePop;b.append(cl);
+  if(m.kind==="ev"){const tt=near(o.x,o.y,(last&&last.taeter)||[],UMKREIS);
+    p.replaceChildren(el("b","",o.keyword),el("span","",o.message||""),el("small","","seit "+dur(o.since)),...opferListe(o.x,o.y),
+      ...(tt.length?[el("small","",tt.length+" Täter im Umkreis"+(tt.some(a=>a.o.flieht)?", flüchtig":""))]:[]),b);return}
+  if(m.kind==="fz"){const n=(last&&last.states)||{};p.replaceChildren(el("b","",o.name),el("span","",o.status?"Status "+o.status+" – "+(n[o.status]||""):"noch keine Meldung"),b);return}
+  const ev=((last&&last.events)||[]).filter(e=>e.x!=null).map(e=>({e,d:Math.hypot(e.x-o.x,e.y-o.y)})).sort((a,b)=>a.d-b.d)[0];
+  const evTxt=ev&&ev.d<=UMKREIS*2?el("small","","Einsatz: "+ev.e.keyword+(ev.e.message?" – "+ev.e.message:"")):el("small","","kein Einsatz in der Nähe");
+  if(m.kind==="op"){p.replaceChildren(el("b","","Opfer – "+(ZST[o.zustand]||"verletzt")),el("span","",o.seit?"liegt seit "+dur(o.seit):""),evTxt,b);return}
+  p.replaceChildren(el("b","",o.flieht?"Flüchtige Person":"Täter"),el("span","",o.seit?"seit "+dur(o.seit):""),evTxt,b)}
 async function delMarker(id){try{await fetch(mapApi("api/marker",{karte:mapInfo.karte,id}),{method:"DELETE"})}catch(e){}loadMap()}
 loadMap();setInterval(()=>{if(document.body.classList.contains("map")&&!document.getElementById("pop").classList.contains("on"))loadMap()},10000);
 try{if(localStorage.getItem("fmsKarte")==="1")setMode(true)}catch(e){}

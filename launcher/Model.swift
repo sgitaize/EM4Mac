@@ -5,7 +5,7 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-enum Page { case main, mods, einsaetze, spiel, fms, info }
+enum Page { case main, mods, einsaetze, multiplayer, spiel, fms, info }
 enum LaunchKind { case normal, direct, multiplayer }
 
 /// Austauschdatei fuer Einstellungen (Export/Import im Launcher): Einsatz-Regler und Spiel-Regler.
@@ -91,7 +91,7 @@ final class Model: ObservableObject {
         loadGameSettings()
         if !cfg.oldAppHintDone && !OldApp.runningAsOld { oldApps = OldApp.find() }
         if let p = Paths.env["EM4_LAUNCHER_PAGE"] {
-            page = p == "mods" ? .mods : p == "einsaetze" ? .einsaetze : p == "spiel" ? .spiel : p == "fms" ? .fms : p == "info" ? .info : .main
+            page = p == "mods" ? .mods : p == "einsaetze" ? .einsaetze : p == "spiel" ? .spiel : p == "fms" ? .fms : p == "info" ? .info : p == "multiplayer" ? .multiplayer : .main
         }
         let me = self
         Task.detached(priority: .utility) {
@@ -179,12 +179,15 @@ final class Model: ObservableObject {
         // Einsatz-Overlay aus dem Original neu ableiten (greift bei Mod-Updates)
         activeMod = Mods.resolve(Paths.mod)
         // ohne eigene Einstellungen dieser Mod: Overlay weg (vorher blieb ein altes liegen – z. B. Bieberfelde-Werte bei Fuchsburg)
-        if let o = specsOriginal, hasSpecs, let sp = modSpecs { _ = try? Specs.writeOverlay(o, sp) } else { Specs.removeOverlay() }
+        // „Mit Windows-Spielern“: auch die Einzelspieler-Datei bleibt Original - sie geht in die MP-Prüfsumme ein (Test 21.12.2026)
+        if let o = specsOriginal, hasSpecs, let sp = modSpecs, !cfg.mpWindowsCompat { _ = try? Specs.writeOverlay(o, sp) } else { Specs.removeOverlay() }
         // MP-Overlay (fp_params_endless_mp.xml) aus denselben Einstellungen: bei Host und Mitspieler byte-gleich, sonst CONTENTMISMATCH
         mpContext = MPContext.active(activeMod, sp: specsOriginal)
-        if let c = mpContext { MPConfig.writeOverlay(c, modSpecs) } else { MPConfig.removeOverlay() }
+        if let c = mpContext, !cfg.mpWindowsCompat { MPConfig.writeOverlay(c, modSpecs) } else { MPConfig.removeOverlay() }
         // Skript-Patches (Fuchsburg-Leistungs-Patch): Overlay aus dem Original neu erzeugen bzw. entfernen
         let patchNote = ScriptPatches.syncActive(activeMod, off: cfg.scriptPatchesOff, on: cfg.scriptPatchesOn)
+        // Aufteilung der Wachen (nur Host, src/fix_mpaufteilung.c): Datei schreiben bzw. entfernen
+        MPSplit.sync(activeMod, cfg.mpSplitByMod[activeMod.folder.uppercased()])
 
         var env = Paths.env
         env["EM4_BUILD"] = Paths.resources
@@ -487,9 +490,14 @@ final class Model: ObservableObject {
         guard let o = specsOriginal else { specsMessage = "Keine Einsatzdatei für diese Mod."; return }
         if !specs.enabled.values.contains(true) { specsMessage = "Mindestens eine Einsatzart muss aktiv sein."; return }
         do {
-            let wrote = try Specs.writeOverlay(o, specs)
             modSpecs = specs
-            if let c = mpContext { MPConfig.writeOverlay(c, specs) }
+            if cfg.mpWindowsCompat {
+                Specs.removeOverlay(); MPConfig.removeOverlay()
+                specsMessage = "Gespeichert. Gilt erst, wenn „Mit Windows-Spielern“ aus ist."
+                return
+            }
+            let wrote = try Specs.writeOverlay(o, specs)
+            if let c = mpContext, !cfg.mpWindowsCompat { MPConfig.writeOverlay(c, specs) }
             specsMessage = wrote ? "Gespeichert (Overlay geschrieben)." : "Entspricht dem Original, Overlay entfernt."
         } catch { specsMessage = "Fehler: \(error.localizedDescription)" }
     }
@@ -497,7 +505,21 @@ final class Model: ObservableObject {
     /// Einstellungen, die beim naechsten Spielstart gelten (gespeichert), sonst Standard
     var savedSpecs: SpecsSettings? { modSpecs ?? specsOriginal.map { Specs.defaults($0) } }
     var mpCode: String? { mpContext.flatMap { c in savedSpecs.map { MPConfig.encode(c, $0) } } }
-    var mpFingerprint: String? { mpContext.flatMap { c in savedSpecs.map { MPConfig.mpFile(c, $0).fingerprint } } }
+    var mpFingerprint: String? {
+        guard let c = mpContext else { return nil }
+        if cfg.mpWindowsCompat { return MPConfig.fingerprint(c.mpOriginalBytes) }
+        return savedSpecs.map { MPConfig.mpFile(c, $0).fingerprint }
+    }
+    /// true: die MP-Einsatzdatei ist das Original der Mod, Windows-Spieler mit unveränderter Mod können beitreten
+    var mpIsOriginal: Bool {
+        guard let c = mpContext else { return true }
+        return cfg.mpWindowsCompat || savedSpecs.map { MPConfig.mpFile(c, $0).overlay == nil } ?? true
+    }
+    func setWindowsCompat(_ on: Bool) {
+        cfg.mpWindowsCompat = on
+        if !on, let o = specsOriginal, hasSpecs, let sp = modSpecs { _ = try? Specs.writeOverlay(o, sp) } else { Specs.removeOverlay() }
+        if let c = mpContext, !on { MPConfig.writeOverlay(c, modSpecs) } else { MPConfig.removeOverlay() }
+    }
     var specsUnsaved: Bool {
         guard let c = mpContext else { return false }
         return MPConfig.encode(c, specs) != mpCode

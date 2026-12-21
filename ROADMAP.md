@@ -2,6 +2,20 @@
 
 Was nach 1.0 geplant ist – ohne feste Termine, Reihenfolge ungefähr wie aufgeführt.
 
+## Neu in 1.3
+
+- **Wachen im Multiplayer automatisch verteilen** – im Launcher (Seite „Multiplayer“) die Aufteilung der Wachen je
+  Spielerzahl einstellen, bei Bieberfelde mit der Empfehlung aus dem Handbuch. Beim Start der Partie initialisiert der Host
+  alle Wachen selbst und jeder Spieler bekommt seine Fahrzeuge; das Spiel erkennt die Spielerzahl. Mitspieler – auch unter
+  Windows – brauchen dafür nichts.
+- **Multiplayer mit Windows-Spielern und Mods** – getestet mit Bieberfelde und drei Spielern (zwei Macs, ein Windows-PC).
+  Schalter „Mit Windows-Spielern“: Einsätze im Original, damit Windows-Spieler mit unveränderter Mod beitreten können.
+- **FMS:** Opfer (mit Liegezeit) und flüchtige Personen auf der Karte, Opferzahl wie im Spiel, „Opfer im Umkreis“ beim
+  Antippen eines Einsatzes, Einsatz in der Liste antippen zeigt ihn auf der Karte, Lage-Spalte im Vollbild, Umschalter
+  „FMS-Board | Karte“, Brandmeldeanlagen als „ausgelöst“, Freispiel- und Mehrspielerkarte zusammengelegt, wenn sie gleich sind.
+- **FMS als Web-App:** Anleitung zum Installieren auf iPad/iPhone und Android, anderes FMS im Netz suchen und wählen,
+  Melder-Piepton und „Bildschirm wach halten“ (beides abschaltbar, Standard aus).
+
 ## Neu in 1.2
 
 - **FMS-Karte als Luftbild** – „Luftbild erstellen“ im Launcher: Das Spiel fliegt die Freispiel-Karte einmal automatisch ab
@@ -16,20 +30,24 @@ Was nach 1.0 geplant ist – ohne feste Termine, Reihenfolge ungefähr wie aufge
 
 ## Als Nächstes
 
-- **Einheiten-Aufteilung im Multiplayer** – die Wachen-Aufteilung je Spielerzahl (bei Bieberfelde die Empfehlung aus dem
-  Handbuch) im Launcher einstellen; der Host verteilt die Wachen beim Initialisieren automatisch an die Mitspieler.
 - **Fuchsburg im FMS: Einsätze mit Einsatzort** – der Ort wird schon erkannt; vor dem Einschalten wird die Alarmierung in einer
   echten Sitzung mit Windows verglichen.
-- **Multiplayer mit Windows-Spielern** – Gegenrichtung (Windows-Host) und Mods testen.
+- **Multiplayer mit Windows-Spielern** – Gegenrichtung (Windows-Host) testen.
+- **Verbesserungen auch für Windows** – Launcher und Ladezeit-Fixes für Windows-Spieler herausbringen (Plan, kein Muss
+  für gemeinsame Partien).
 - **Weitere Mods** – mehr Mods aus dem EmergencyX-Katalog auf dem Mac testen und, wo sinnvoll, Profile anlegen
   (FMS-Fahrzeuge, Einsatzregler).
+- **Eigene Alarmtöne** – die Alarmierungstöne einer Mod (Bieberfelde hat mehrere, je nach Stichwort) im Launcher gegen
+  eigene Töne austauschen.
+- **FMS als App für iOS und Android** – das FMS als eigene App in App Store und Play Store veröffentlichen.
 - Fertige Luftbilder für EmergencyX-Mods gibt es nur mit Zustimmung des jeweiligen Mod-Teams, für das Grundspiel nie.
 
-## Schon da (1.0 bis 1.2)
+## Schon da (1.0 bis 1.3)
 
 - Grundspiel, Kampagne, Freies Spiel, Multiplayer Mac ↔ Mac mit Konfig-Codes
 - Mods aus EmergencyX und eigene Mods, Einsatzregler je Mod
-- FMS im Browser mit Karte (Luftbild bis 16k, Fahrzeuge, Marker, Abgleich im Multiplayer), Webhook, Updater, Fehler melden
+- FMS im Browser mit Karte (Luftbild bis 16k, Fahrzeuge, Opfer, Marker, Abgleich im Multiplayer), Webhook, Updater, Fehler melden
+- Wachen-Aufteilung im Multiplayer, Multiplayer mit Windows-Spielern (Mac als Host)
 - Spiel ohne Windows per Skript von Steam laden (`tools/spiel_von_steam.sh`)
 
 Wünsche und Fehler bitte als [Issue](https://github.com/sgitaize/EM4Mac/issues).
