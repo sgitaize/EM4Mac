@@ -203,7 +203,7 @@ Voraussetzungen: Apple-Silicon-Mac, macOS 14+, Xcode-Kommandozeilenwerkzeuge, Ho
 
 1. Kit und Installer bauen (holt pcrecomp in der festen Version samt Patch, richtet die Python-Umgebung ein, baut die
    Laufzeit-Bibliotheken SDL, FreeType und LGPL-ffmpeg aus gepinnten, geprüften Quellen) – genau wie die CI:
-   `tools/ci_kit.sh --version 1.3.0` → `build/kit/` und `build/release/` (`EM4Mac-Installer.pkg`, `EM4Mac-Kit-….zip`).
+   `tools/ci_kit.sh --version 1.3.1` → `build/kit/` und `build/release/` (`EM4Mac-Installer.pkg`, `EM4Mac-Kit-….zip`).
 2. Die App aus deinem eigenen Spiel bauen – das ist der Schritt, den sonst das Setup ausführt (10–40 min):
    `build/kit/build.sh ~/Games/Emergency4 ~/Applications/EM4Mac.app`
    (`tools/data/em4-original.tsv` listet die erwarteten Prüfsummen des Data-Ordners.)

@@ -30,7 +30,25 @@ struct FMSMapSource {
 
     /// Alle Karten der aktiven Mod (eigener Maps-Ordner), sonst des Grundspiels: Freeplay, Mehrspieler, dann Einsätze
     /// m01..m20; jeweils .dds (Minimap) + .e4m. Kampagnen-Übersicht, Tutorial und Demo-Karten nicht.
+    /// Ergebnis je (Spiel, Mod) zwischengespeichert, bis sich ein Maps-Ordner ändert: die Liste wird aus SwiftUI-Ansichten bei jedem
+    /// Neuzeichnen abgefragt, und der Abgleich byte-gleicher Karten liest die .e4m-Dateien ganz (machte Klicks im Launcher träge).
+    nonisolated(unsafe) private static var cache: [String: (stamp: String, maps: [FMSMapSource])] = [:]
+    private static let cacheLock = NSLock()
     static func locateAll(game: String, modFolder: String, modTitle: String?) -> [FMSMapSource] {
+        let fm = FileManager.default
+        var dirs = [game + "/Data/Maps"]; if !modFolder.isEmpty { dirs.insert(game + "/Mods/" + modFolder + "/Maps", at: 0) }
+        let stamp = dirs.map { d -> String in
+            let a = try? fm.attributesOfItem(atPath: d)
+            return "\((a?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0)"
+        }.joined(separator: "|") + "|" + (modTitle ?? "")
+        let ck = game + "|" + modFolder
+        cacheLock.lock(); let hit = cache[ck]; cacheLock.unlock()
+        if let hit, hit.stamp == stamp { return hit.maps }
+        let maps = locateAllUncached(game: game, modFolder: modFolder, modTitle: modTitle)
+        cacheLock.lock(); cache[ck] = (stamp, maps); cacheLock.unlock()
+        return maps
+    }
+    private static func locateAllUncached(game: String, modFolder: String, modTitle: String?) -> [FMSMapSource] {
         let fm = FileManager.default
         var cands: [(String, String, String)] = []
         if !modFolder.isEmpty { cands.append((game + "/Mods/" + modFolder + "/Maps", modFolder, modTitle ?? modFolder)) }

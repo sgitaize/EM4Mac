@@ -157,7 +157,22 @@ struct MPSplitView: View {
         let a = MPSplit.assignment(p, settings, players: players)
         let preset = MPSplit.isPreset(p, settings, players: players)
         ScrollView {
-            HStack(alignment: .top, spacing: 16) {
+            // nebeneinander nur, wenn es passt – sonst untereinander (feste Breiten schoben sonst die Seitenleiste weg)
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 16) {
+                    left(p, a, preset).frame(width: 320)
+                    stationsCard(p, a).frame(minWidth: 420, maxWidth: .infinity, alignment: .topLeading)
+                }
+                VStack(alignment: .leading, spacing: 12) {
+                    left(p, a, preset)
+                    stationsCard(p, a)
+                }
+            }
+            .padding(.bottom, 12)
+        }
+    }
+
+    @ViewBuilder func left(_ p: MPSplitProfile, _ a: [String: Int], _ preset: Bool) -> some View {
                 VStack(alignment: .leading, spacing: 12) {
                     Card(title: "Als Host", icon: "person.3.fill") {
                         Toggle(isOn: Binding(get: { settings?.enabled ?? false }, set: { v in update { $0.enabled = v } })) {
@@ -188,8 +203,9 @@ struct MPSplitView: View {
                     }
                     Card(title: "Übersicht · \(players) Spieler", icon: "list.bullet.rectangle") { columns(p, a) }
                 }
-                .frame(width: 320)
+    }
 
+    func stationsCard(_ p: MPSplitProfile, _ a: [String: Int]) -> some View {
                 Card(title: "Wachen · \(players) Spieler", icon: "building.2.fill", padding: 0) {
                     HStack(spacing: 12) {
                         Text("Wache").frame(width: 56, alignment: .leading)
@@ -203,10 +219,6 @@ struct MPSplitView: View {
                     }
                     .padding(.bottom, 8)
                 }
-                .frame(maxWidth: .infinity, alignment: .topLeading)
-            }
-            .padding(.bottom, 12)
-        }
     }
 
     func row(_ p: MPSplitProfile, _ st: MPStation, _ a: [String: Int]) -> some View {
