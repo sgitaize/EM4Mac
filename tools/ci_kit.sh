@@ -7,7 +7,7 @@
 # Umgebung: PYTHON (Standard python3.12), DEPS_TOOLS (cmake/ninja von woanders, s. build_deps.sh).
 set -eu
 cd "$(dirname "$0")/.."
-ver=${EM4_VERSION:-1.1.0}
+ver=${EM4_VERSION:-1.2.0}
 [ "${1:-}" = --version ] && ver=${2:?--version X.Y.Z}
 PCRECOMP_URL=https://github.com/sp00nznet/pcrecomp
 PCRECOMP_REV=ef3f0da

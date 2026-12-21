@@ -112,7 +112,7 @@ $(RTOBJ)/fix/%.o: src/%.c build/em4_gen$(GEN)/recomp_funcs.h $(PCR)/recomp32/rec
 	$(CC) -c $(OPT_RT) $(MINOS) -w $(DEFS) -I$(PCR)/recomp32 -include build/em4_gen$(GEN)/recomp_funcs.h $< -o $@
 
 $(EXE): $(GEN_OBJ) $(OBJ)/dispatch_all.o $(FIX_OBJ) $(RT_OBJ)
-	$(CC) $(MINOS) $^ $(SDL_LIBS) -framework OpenGL -lpthread -lm -o $@
+	$(CC) $(MINOS) $^ $(SDL_LIBS) -framework OpenGL -framework CoreFoundation -lpthread -lm -o $@
 	@cp $(RTOBJ)/version.stamp $@.version   # Version des Binarys für tools/make_app.sh (Info.plist)
 
 # macOS-App: ~/Applications/$(APP_NAME).app mit $(EXE) (tools/make_app.sh). Ein anderes Binary nur mit

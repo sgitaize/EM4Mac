@@ -42,6 +42,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case "start": m.launch(.normal)
         case "quick", "direct": m.launch(.direct)
         case "mp": m.launch(.multiplayer)
+        case "kartierer":   // Testhilfe (tools/test_kartierer.sh): Luftbild der aktiven Mod erstellen wie der Knopf, Ergebnis auf stderr, exit
+            m.createAerialMap()
+            Task { @MainActor in
+                let t0 = Date()
+                FileHandle.standardError.write(Data("launcher: kartierer start busy=\(m.kartiererBusy) \(m.kartiererState)\n".utf8))
+                while m.kartiererBusy, Date().timeIntervalSince(t0) < 1800 { try? await Task.sleep(nanoseconds: 1_000_000_000) }
+                let ok = m.aerialMapSource.flatMap { m.aerialMapDate($0) }.map { $0 >= t0 } ?? false
+                FileHandle.standardError.write(Data("launcher: kartierer \(ok ? "OK" : "FEHLER") \(m.kartiererState)\n".utf8))
+                exit(ok ? 0 : 1)
+            }
         case "flow": Task { await m.runFlow(Paths.env["EM4_LAUNCHER_FLOW"] ?? "", fms: Paths.env["EM4_LAUNCHER_FLOW_FMS"] != "0") }
         case "savespecs":   // Testhilfe: Preset/Schalter anwenden, speichern, beenden
             m.specsPreset(Paths.env["EM4_LAUNCHER_SPECS_PRESET"] ?? "standard")
@@ -91,6 +101,7 @@ struct EM4LauncherApp: App {
         if args.contains("--check-update") { Updater.cliCheck(args) }                             // versteckt, ohne Fenster
         if args.contains("--mpcode-test") { MPConfig.cli(args) }                                  // Testhilfe MP-Konfig-Code, ohne Fenster
         if args.contains("--modcatalog-test") { ModCatalog.cli(args) }
+        if args.contains("--fmsvehicles-test") { FMSVehicleFile.cli(args) }
         if args.contains("--modimport-test") { ModImport.cli(args) }                              // Testhilfe „Mod hinzufügen“, ohne Fenster
         if args.contains("--bugreport-test") { BugReport.cli() }                                   // Testhilfe Fehlerbericht, ohne Fenster
         if args.contains("--hung-test") { HungGame.cli(args) }                                    // Testhilfe hängendes Spiel, ohne Fenster

@@ -2,6 +2,7 @@
 // Feuerwehrrot für Hauptaktionen, Bernstein-LCD als Statusfeld). Keine Bilder aus Spiel oder Mod.
 // Aufbau: Seitenleiste (Navigation ⌘1–⌘6, Musik) + Inhaltsseite; Fenster skalierbar.
 import SwiftUI
+import CoreImage
 import AppKit
 
 extension Color {
@@ -795,6 +796,28 @@ struct FMSSettingsView: View {
                             TextField("leer = offen im LAN", text: $m.cfg.fmsPassword).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
                         }
                         Hint("Basic Auth oder ?k=<Passwort> in der URL. Gilt ab dem nächsten Start des Servers.")
+                        FormRow(label: "Marker abgleichen") {
+                            TextField("leer = aus", text: $m.cfg.fmsSyncPeer, prompt: Text(verbatim: "Adresse eines Mitspielers, z. B. 192.168.1.20 oder 192.168.1.20:8480/?k=passwort"))
+                                .textFieldStyle(.roundedBorder).frame(maxWidth: 420)
+                        }
+                        if !m.fmsPeers.isEmpty {
+                            FormRow(label: "Im Netz") {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    ForEach(m.fmsPeers) { p in
+                                        HStack(spacing: 8) {
+                                            Text(p.name).font(.system(size: 12.5)).foregroundColor(Theme.text)
+                                            Text(p.address).font(Theme.mono(11.5)).foregroundColor(Theme.dim)
+                                            if m.cfg.fmsSyncPeer == p.address {
+                                                Text("wird abgeglichen").font(.system(size: 12)).foregroundColor(Theme.green)
+                                            } else {
+                                                Button("Abgleichen") { m.applySyncPeer(p.address) }.buttonStyle(EMButtonStyle(kind: .secondary))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Hint("Multiplayer: Eigene Marker auf der Karte werden alle 5 Sekunden mit dem FMS des Mitspielers abgeglichen (neu und gelöscht). Es reicht, wenn einer die Adresse des anderen einträgt – andere Launcher mit laufendem FMS im selben Netz erscheinen hier von selbst.")
                         HStack(spacing: 12) {
                             Button(m.fmsRunning ? "Server beenden" : "Server starten") { m.toggleFMS() }
                                 .buttonStyle(EMButtonStyle(kind: m.fmsRunning ? .danger : .primary))
@@ -810,9 +833,21 @@ struct FMSSettingsView: View {
                                         .buttonStyle(EMButtonStyle(kind: .plain)).help("Adresse kopieren").accessibilityLabel("Adresse kopieren")
                                 }
                             }
+                            if let u = m.lanURLs.first {
+                                let full = u + (m.cfg.fmsPassword.isEmpty ? "" : "?k=" + (m.cfg.fmsPassword.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))
+                                HStack(alignment: .center, spacing: 14) {
+                                    if let qr = QRCode.image(full) {
+                                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: 132, height: 132)
+                                            .padding(6).background(Color.white).cornerRadius(6)
+                                            .accessibilityLabel("QR-Code der FMS-Adresse")
+                                    }
+                                    Hint("Mit der Kamera von iPad oder Handy scannen (gleiches WLAN). Tipp fürs iPad: in Safari „Teilen → Zum Home-Bildschirm“ – dann öffnet sich das FMS ohne Browserleisten im Vollbild.")
+                                }
+                            }
                             Hint("Server läuft: Änderungen erst nach Beenden und erneutem Start.", color: Theme.amber)
                         }
                     }
+                    AerialMapCard(m: m)
                     Card(title: "Webhook", icon: "paperplane.fill") {
                         FormRow(label: "URL") {
                             TextField("Webhook-URL", text: $m.cfg.haWebhookURL, prompt: Text(verbatim: "leer = aus, z. B. http://homeassistant.local:8123/api/webhook/<id>"))
@@ -835,6 +870,61 @@ struct FMSSettingsView: View {
                         Hint("Schickt neue Einsätze (mit FMS-Mod auch Statuswechsel) als JSON-POST, nur Live-Änderungen. Fehler werden nicht wiederholt. Gilt ab dem nächsten Start des Servers.")
                     }
                 }
+            }
+        }
+    }
+}
+
+/// QR-Code (CoreImage) für die FMS-Adresse
+enum QRCode {
+    static func image(_ text: String) -> NSImage? {
+        guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        f.setValue(Data(text.utf8), forKey: "inputMessage"); f.setValue("M", forKey: "inputCorrectionLevel")
+        guard let ci = f.outputImage else { return nil }
+        let rep = NSCIImageRep(ciImage: ci.transformed(by: CGAffineTransform(scaleX: 8, y: 8)))
+        let img = NSImage(size: rep.size); img.addRepresentation(rep)
+        return img
+    }
+}
+
+/// Kartierer: Luftbild der Freispiel-Karte für die FMS-Karte (launcher/Kartierer.swift)
+struct AerialMapCard: View {
+    @ObservedObject var m: Model
+    var body: some View {
+        Card(title: "Luftbild der Karte", icon: "map") {
+            if let src = m.aerialMapSource {
+                let date = m.aerialMapDate(src)
+                Hint("Das Spiel fotografiert die Karte \(src.title) von oben und setzt daraus ein Luftbild zusammen. Die FMS-Karte zeigt es dann statt der Minimap, mit Zoom und Verschieben (auch auf dem iPad). Bleibt auf diesem Mac, es wird nichts hochgeladen.")
+                if m.aerialMaps.count > 1 {
+                    FormRow(label: "Karte") {
+                        Picker("", selection: Binding(get: { src.key }, set: { m.aerialMapKey = $0 })) {
+                            ForEach(m.aerialMaps, id: \.key) { k in
+                                Text(k.title + (m.aerialMapDate(k) != nil ? "  ✓" : "")).tag(k.key)
+                            }
+                        }.labelsHidden().frame(maxWidth: 260).disabled(m.kartiererBusy)
+                    }
+                }
+                FormRow(label: "Auflösung") {
+                    Picker("", selection: $m.aerialQuality) {
+                        ForEach(Kartierer.Quality.allCases) { q in Text(q.label).tag(q) }
+                    }.labelsHidden().frame(maxWidth: 240).disabled(m.kartiererBusy)
+                    Text(m.aerialQuality.duration).font(.system(size: 12)).foregroundColor(Theme.dim)
+                }
+                HStack(spacing: 12) {
+                    Button(date == nil ? "Luftbild erstellen" : "Neu erstellen") { m.createAerialMap() }
+                        .buttonStyle(EMButtonStyle(kind: date == nil ? .primary : .secondary))
+                        .disabled(m.running || m.kartiererBusy)
+                    if m.kartiererBusy { ProgressView().controlSize(.small) }
+                    if let d = date, !m.kartiererBusy {
+                        let px = m.aerialMapInfo(src).map { " · \($0.groesse) px" } ?? ""
+                        Text("vorhanden, Stand \(d.formatted(date: .abbreviated, time: .shortened))\(px)").font(.system(size: 12)).foregroundColor(Theme.dim)
+                    }
+                }
+                if !m.kartiererState.isEmpty { Hint(m.kartiererState, color: m.kartiererBusy ? Theme.amber : Theme.dim) }
+                if m.running && !m.kartiererBusy { Hint("Erst das laufende Spiel beenden.", color: Theme.amber) }
+                Hint("Das Spiel startet dafür selbst, lädt das Endlosspiel und beendet sich danach. Währenddessen nicht ins Spielfenster klicken.")
+            } else {
+                Hint("Für \(m.activeMod.title) wurde keine Karte gefunden.")
             }
         }
     }

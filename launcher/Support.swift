@@ -48,6 +48,9 @@ enum Paths {
     static var gameLogfile: String { user + "/logfile.txt" }
     /// offene Einsaetze, vom Spiel geschrieben (src/fix_fmsevents.c)
     static var fmsEvents: String { user + "/einsaetze.txt" }
+    /// Fahrzeugpositionen, vom Spiel einmal pro Sekunde geschrieben (src/fix_fmsvehicles.c)
+    static var fmsVehicles: String { user + "/fahrzeuge.txt" }
+    static var fmsGameMap: String { user + "/karte.txt" }
     /// Sprachtabellen fuer Einsatztexte: Spiel, dann Mod (Mod gewinnt)
     static var langDirs: [String] {
         var d = [game + "/Data/Lang/de"]
@@ -90,6 +93,7 @@ struct LauncherConfig: Codable {
     var windowed = false
     var fmsPort = 8480
     var fmsPassword = ""
+    var fmsSyncPeer = ""             // Marker-Abgleich mit dem FMS eines Mitspielers (Adresse), leer = aus
     var mod = ""                     // Mod-Ordner unter Mods/ fuer den naechsten Start, leer = Grundspiel
     var haWebhookURL = ""            // Webhook (z. B. Home Assistant), leer = aus
     var haEvents = FMSEventKind.defaults
@@ -124,6 +128,7 @@ struct LauncherConfig: Codable {
         mod = try c.decodeIfPresent(String.self, forKey: .mod) ?? def.mod
         fmsPort = try c.decodeIfPresent(Int.self, forKey: .fmsPort) ?? def.fmsPort
         fmsPassword = try c.decodeIfPresent(String.self, forKey: .fmsPassword) ?? def.fmsPassword
+        fmsSyncPeer = try c.decodeIfPresent(String.self, forKey: .fmsSyncPeer) ?? def.fmsSyncPeer
         haWebhookURL = try c.decodeIfPresent(String.self, forKey: .haWebhookURL) ?? def.haWebhookURL
         haEvents = try c.decodeIfPresent([String].self, forKey: .haEvents) ?? def.haEvents
         fpsCap = try c.decodeIfPresent(Int.self, forKey: .fpsCap) ?? def.fpsCap
@@ -142,7 +147,7 @@ struct LauncherConfig: Codable {
         scriptPatchesOff = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOff) ?? def.scriptPatchesOff
         scriptPatchesOn = try c.decodeIfPresent([String].self, forKey: .scriptPatchesOn) ?? def.scriptPatchesOn
     }
-    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, haWebhookURL, haEvents, fpsCap, bgFps, specs, specsByMod, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn }
+    enum Keys: String, CodingKey { case musicVolume, musicMuted, resolution, windowed, mod, fmsPort, fmsPassword, fmsSyncPeer, haWebhookURL, haEvents, fpsCap, bgFps, specs, specsByMod, updateRepo, modCatalogEnabled, modCatalogURL, oldAppHintDone, scriptPatchesOff, scriptPatchesOn }
 
     static func load() -> LauncherConfig {
         guard let d = FileManager.default.contents(atPath: Paths.launcherJSON),

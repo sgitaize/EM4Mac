@@ -113,7 +113,11 @@ struct FMSMapSource {
 
 /// Eigene Marker je Karte in <EM4_USER>/fms-marker.json: {"BFEMP/freeplay": [{id,x,y,symbol,text,erstellt}]}
 struct FMSMarkerStore {
-    static let symbols = ["tuer", "radioaktiv", "gefahrgut", "zufahrt", "hydrant", "text"]
+    static let symbols = ["tuer", "radioaktiv", "gefahrgut", "zufahrt", "hydrant", "einsatzleitung", "bereitstellung", "sammelstelle",
+                          "absperrung", "landeplatz", "wasser", "text", "linie", "flaeche"]
+    /// Zeichnungen: Linie (2..200 Punkte) und Fläche (3..200), Farbe aus fester Liste; x/y = Mittelpunkt (Liste, Zentrieren)
+    static let shapes: Set<String> = ["linie", "flaeche"]
+    static let colors = ["rot", "gelb", "blau", "gruen", "weiss"]
     let path: String
 
     func loadAll() -> [String: [[String: Any]]] {
@@ -123,7 +127,113 @@ struct FMSMarkerStore {
         for (k, v) in o { if let a = v as? [[String: Any]] { r[k] = a } }
         return r
     }
-    func list(_ key: String) -> [[String: Any]] { loadAll()[key] ?? [] }
+    func list(_ key: String) -> [[String: Any]] { key.hasPrefix("_") ? [] : loadAll()[key] ?? [] }
+    /// Kartenschlüssel mit Markern (ohne die Verwaltungseinträge "_…")
+    func keys() -> [String] { loadAll().keys.filter { !$0.hasPrefix("_") }.sorted() }
+    /// gelöschte Marker je Karte (für den Abgleich: eine Löschung darf nicht von einem anderen FMS zurückkommen)
+    static let deletedKey = "_geloescht"
+    func deleted(_ key: String) -> [[String: Any]] { (loadAll()[FMSMarkerStore.deletedKey] ?? []).filter { ($0["karte"] as? String) == key } }
+
+    /// einen Marker aus fremden Daten prüfen (Import, Abgleich): gleiche Regeln wie add, id bleibt erhalten
+    static func sanitize(_ o: [String: Any], half: Double) -> [String: Any]? {
+        let sym = (o["symbol"] as? String) ?? "text"
+        guard symbols.contains(sym) else { return nil }
+        var extra: [String: Any] = [:]
+        var x = 0.0, y = 0.0
+        if shapes.contains(sym) {
+            guard let raw = o["punkte"] as? [Any], raw.count >= (sym == "linie" ? 2 : 3), raw.count <= 200 else { return nil }
+            var pts: [[Int]] = []
+            for p in raw {
+                guard let a = p as? [Any], a.count == 2, let px = (a[0] as? NSNumber)?.doubleValue, let py = (a[1] as? NSNumber)?.doubleValue,
+                      px.isFinite, py.isFinite, abs(px) <= half * 1.01, abs(py) <= half * 1.01 else { return nil }
+                pts.append([Int(px.rounded()), Int(py.rounded())])
+            }
+            x = Double(pts.map { $0[0] }.reduce(0, +)) / Double(pts.count); y = Double(pts.map { $0[1] }.reduce(0, +)) / Double(pts.count)
+            let f = (o["farbe"] as? String) ?? "rot"
+            extra = ["punkte": pts, "farbe": colors.contains(f) ? f : "rot"]
+        } else {
+            guard let ox = (o["x"] as? NSNumber)?.doubleValue, let oy = (o["y"] as? NSNumber)?.doubleValue,
+                  ox.isFinite, oy.isFinite, abs(ox) <= half * 1.01, abs(oy) <= half * 1.01 else { return nil }
+            x = ox; y = oy
+        }
+        let text = String(((o["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        if sym == "text" && text.isEmpty { return nil }
+        let rawId = (o["id"] as? String) ?? ""
+        let id = rawId.count >= 4 && rawId.count <= 36 && rawId.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") })
+            ? rawId.lowercased() : String(UUID().uuidString.prefix(8).lowercased())
+        let t = (o["erstellt"] as? NSNumber)?.intValue ?? Int(Date().timeIntervalSince1970)
+        return ["id": id, "x": Int(x.rounded()), "y": Int(y.rounded()), "symbol": sym, "text": text, "erstellt": t].merging(extra) { a, _ in a }
+    }
+
+    /// Import einer Exportdatei (oder einer bloßen Liste): neue Marker anfügen, gleiche id = schon vorhanden; ersetzen = vorher alle weg
+    func importMarkers(_ key: String, body: Data, half: Double, replace: Bool) -> Result<[String: Any], FMSMarkerError> {
+        guard let o = try? JSONSerialization.jsonObject(with: body) else { return .failure(.init("keine gültige JSON-Datei")) }
+        let arr: [[String: Any]]
+        if let a = o as? [[String: Any]] { arr = a }
+        else if let d = o as? [String: Any], let a = d["marker"] as? [[String: Any]] { arr = a }
+        else { return .failure(.init("keine Marker in der Datei")) }
+        var all = loadAll()
+        var cur = replace ? [] : (all[key] ?? [])
+        var ids = Set(cur.compactMap { $0["id"] as? String })
+        var neu = 0, da = 0, bad = 0
+        for m in arr {
+            guard let v = FMSMarkerStore.sanitize(m, half: half) else { bad += 1; continue }
+            let id = v["id"] as! String
+            if ids.contains(id) { da += 1; continue }
+            guard cur.count < 500 else { bad += 1; continue }
+            cur.append(v); ids.insert(id); neu += 1
+        }
+        if replace, let old = all[key] {   // ersetzte Marker gelten als gelöscht (Abgleich)
+            let now = Int(Date().timeIntervalSince1970)
+            for m in old { if let id = m["id"] as? String, !ids.contains(id) { all[FMSMarkerStore.deletedKey, default: []].append(["karte": key, "id": id, "zeit": now]) } }
+        }
+        all[key] = cur.isEmpty ? nil : cur
+        guard save(all) else { return .failure(.init("Marker-Datei nicht schreibbar")) }
+        var r: [String: Any] = ["neu": neu, "vorhanden": da, "ungueltig": bad, "gesamt": cur.count]
+        if let d = o as? [String: Any], let k = d["karte"] as? String, k != key { r["andere_karte"] = k }
+        return .success(r)
+    }
+
+    /// Abgleich mit einem anderen FMS (Multiplayer): fremde Marker und Löschungen übernehmen; Ergebnis = eigener Stand danach.
+    /// Marker werden nie geändert, nur angelegt/gelöscht – daher reicht Vereinigung minus Grabsteine.
+    func merge(_ remote: [String: Any], halfFor: (String) -> Double?) -> [String: Any] {
+        var all = loadAll()
+        var changed = false
+        var tomb = all[FMSMarkerStore.deletedKey] ?? []
+        var dead = Set(tomb.compactMap { t -> String? in guard let k = t["karte"] as? String, let i = t["id"] as? String else { return nil }; return k + "|" + i })
+        if let karten = remote["karten"] as? [String: Any] {
+            for (key, v) in karten where !key.hasPrefix("_") {
+                guard let half = halfFor(key), let d = v as? [String: Any] else { continue }
+                for t in (d["geloescht"] as? [[String: Any]]) ?? [] {
+                    guard let id = t["id"] as? String, !dead.contains(key + "|" + id) else { continue }
+                    tomb.append(["karte": key, "id": id, "zeit": (t["zeit"] as? NSNumber)?.intValue ?? Int(Date().timeIntervalSince1970)])
+                    dead.insert(key + "|" + id); changed = true
+                    if let a = all[key], a.contains(where: { ($0["id"] as? String) == id }) { all[key] = a.filter { ($0["id"] as? String) != id } }
+                }
+                var cur = all[key] ?? []
+                var ids = Set(cur.compactMap { $0["id"] as? String })
+                for m in (d["marker"] as? [[String: Any]]) ?? [] {
+                    guard let v = FMSMarkerStore.sanitize(m, half: half), let id = v["id"] as? String,
+                          !ids.contains(id), !dead.contains(key + "|" + id), cur.count < 500 else { continue }
+                    cur.append(v); ids.insert(id); changed = true
+                }
+                all[key] = cur.isEmpty ? nil : cur
+            }
+        }
+        if tomb.count > 2000 { tomb = Array(tomb.suffix(2000)) }
+        all[FMSMarkerStore.deletedKey] = tomb.isEmpty ? nil : tomb
+        if changed { _ = save(all) }
+        return syncState()
+    }
+    /// eigener Stand für den Abgleich: {"karten": {key: {"marker": [...], "geloescht": [...]}}}
+    func syncState() -> [String: Any] {
+        let all = loadAll()
+        var k: [String: Any] = [:]
+        for key in Set(all.keys.filter { !$0.hasPrefix("_") } + (all[FMSMarkerStore.deletedKey] ?? []).compactMap { $0["karte"] as? String }) {
+            k[key] = ["marker": all[key] ?? [], "geloescht": (all[FMSMarkerStore.deletedKey] ?? []).filter { ($0["karte"] as? String) == key }]
+        }
+        return ["karten": k]
+    }
 
     private func save(_ all: [String: [[String: Any]]]) -> Bool {
         guard let d = try? JSONSerialization.data(withJSONObject: all, options: [.prettyPrinted, .sortedKeys]) else { return false }
@@ -134,18 +244,18 @@ struct FMSMarkerStore {
 
     /// neuer Marker aus JSON {x, y, symbol, text}; Rueckgabe: der gespeicherte Marker oder Fehlertext
     func add(_ key: String, body: Data, half: Double) -> Result<[String: Any], FMSMarkerError> {
-        guard let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let x = (o["x"] as? NSNumber)?.doubleValue, let y = (o["y"] as? NSNumber)?.doubleValue,
-              x.isFinite, y.isFinite, abs(x) <= half * 1.01, abs(y) <= half * 1.01
-        else { return .failure(.init("x/y fehlen oder liegen außerhalb der Karte")) }
+        guard var o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else { return .failure(.init("kein JSON")) }
         let sym = (o["symbol"] as? String) ?? "text"
         guard FMSMarkerStore.symbols.contains(sym) else { return .failure(.init("unbekanntes Symbol")) }
-        let text = String(((o["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        let text = ((o["text"] as? String) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         if sym == "text" && text.isEmpty { return .failure(.init("Freitext-Marker braucht einen Text")) }
+        o["id"] = nil; o["erstellt"] = nil   // neu: eigene id und Zeit
+        guard let m = FMSMarkerStore.sanitize(o, half: half) else {
+            return .failure(.init(FMSMarkerStore.shapes.contains(sym) ? "Zeichnung braucht 2 (Linie) bzw. 3 (Fläche) bis 200 Punkte auf der Karte"
+                                                                      : "x/y fehlen oder liegen außerhalb der Karte"))
+        }
         var all = loadAll()
         guard (all[key]?.count ?? 0) < 500 else { return .failure(.init("zu viele Marker auf dieser Karte (500)")) }
-        let m: [String: Any] = ["id": UUID().uuidString.prefix(8).lowercased(), "x": Int(x.rounded()), "y": Int(y.rounded()),
-                                "symbol": sym, "text": text, "erstellt": Int(Date().timeIntervalSince1970)]
         all[key, default: []].append(m)
         return save(all) ? .success(m) : .failure(.init("Marker-Datei nicht schreibbar"))
     }
@@ -154,6 +264,7 @@ struct FMSMarkerStore {
         guard let a = all[key], a.contains(where: { ($0["id"] as? String) == id }) else { return false }
         all[key] = a.filter { ($0["id"] as? String) != id }
         if all[key]?.isEmpty == true { all[key] = nil }
+        all[FMSMarkerStore.deletedKey, default: []].append(["karte": key, "id": id, "zeit": Int(Date().timeIntervalSince1970)])
         return save(all)
     }
 }

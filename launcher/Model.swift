@@ -1,5 +1,6 @@
 // Model.swift - Zustand und Aktionen des Launchers (Spielstart, FMS-Server, Einstellungen).
 import Foundation
+import Network
 import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
@@ -161,7 +162,7 @@ final class Model: ObservableObject {
     // MARK: Spielstart
     func scriptPath(_ name: String) -> String { Paths.scriptsDir + "/" + name }
 
-    func launch(_ kind: LaunchKind, scriptOverride: String? = nil) {
+    func launch(_ kind: LaunchKind, scriptOverride: String? = nil, extraEnv: [String: String] = [:]) {
         guard !running else { return }
         let fm = FileManager.default
         let exe = Paths.em4Binary
@@ -192,6 +193,8 @@ final class Model: ObservableObject {
         if let d = activeMod.dataLayer { env["EM4_DATA_LAYER"] = d } else { env.removeValue(forKey: "EM4_DATA_LAYER") }
         for k in ["EM4_SCRIPT", "EM4_AUTORES", "EM4_DISPLAY", "EM4_WINDOW"] { env.removeValue(forKey: k) }
         if let s = script { env["EM4_SCRIPT"] = s }
+        for k in ["EM4_KARTIERER", "EM4_KARTIERER_HALF", "EM4_KARTIERER_HOEHE", "EM4_KARTIERER_WARTE"] where Paths.env[k] == nil { env.removeValue(forKey: k) }
+        for (k, v) in extraEnv { env[k] = v }
         // Leistungsprotokoll: fps/Ruckler alle 5 s und Zusammenfassung beim Beenden in em4.log
         if env["HLE_GLFPS"] == nil { env["HLE_GLFPS"] = "1" }
         // Bildrate (opengl32.c pace_frame): im Vordergrund und ohne Fokus; aus der Umgebung des Launchers gesetzt hat Vorrang
@@ -225,6 +228,7 @@ final class Model: ObservableObject {
         }
         // FMS: alte Einsaetze (frueherer Programmstart, anderes Spiel/Mod) duerfen nie stehen bleiben
         try? Data().write(to: URL(fileURLWithPath: Paths.fmsEvents))
+        for f in [Paths.fmsVehicles, Paths.fmsGameMap] { try? FileManager.default.removeItem(atPath: f) }   // das Spiel legt sie neu an
         if fmsRunning, fmsModFolder != activeMod.folder { stopFMS(); startFMS(openBrowser: false) } else { fms?.newGame() }
         do { try p.run() } catch { status = "Start fehlgeschlagen: \(error.localizedDescription)"; return }
         process = p; gamePid = p.processIdentifier; running = true
@@ -253,6 +257,81 @@ final class Model: ObservableObject {
         status = code == 0 || byUs ? "Spiel beendet." : "Spiel beendet (Code \(code)). Log: \(Paths.logFile)"
         loadGameSettings()
         music.play()
+        if let job = kartiererJob { kartiererFinish(job, cancelled: byUs) }
+    }
+
+    // MARK: Kartierer (Luftbild der Freispiel-Karte, launcher/Kartierer.swift + src/fix_kartierer.c)
+    @Published var kartiererState = ""          // Fortschritt/Ergebnis für die FMS-Seite des Launchers
+    @Published var kartiererBusy = false
+    @Published var aerialQuality: Kartierer.Quality = Kartierer.Quality(rawValue: Paths.env["EM4_LAUNCHER_KARTIERER_Q"] ?? "") ?? .fein
+    private var kartiererJob: (key: String, dir: String, quality: Kartierer.Quality)?
+    private var kartiererTimer: Timer?
+    private var kartiererConverting = false
+    var aerialMapCacheDir: String { Paths.user + "/fms-karten" }
+
+    /// Freispiel-Karte der aktiven Mod (bzw. des Grundspiels), für die ein Luftbild erstellt werden kann
+    /// Karten der aktiven Mod, die der Kartierer fotografieren kann (Freispiel, Mehrspieler, Einsätze); Auswahl per aerialMapKey
+    var aerialMaps: [FMSMapSource] { FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title) }
+    @Published var aerialMapKey: String = Paths.env["EM4_LAUNCHER_KARTIERER_KARTE"] ?? ""
+    var aerialMapSource: FMSMapSource? {
+        let all = aerialMaps
+        return all.first(where: { $0.key == aerialMapKey || $0.mapName == aerialMapKey }) ?? all.first
+    }
+    func aerialMapDate(_ src: FMSMapSource) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: Kartierer.overviewPath(cacheDir: aerialMapCacheDir, key: src.key))[.modificationDate]) as? Date
+    }
+    func aerialMapInfo(_ src: FMSMapSource) -> Kartierer.PyramidInfo? { Kartierer.pyramidInfo(cacheDir: aerialMapCacheDir, key: src.key) }
+
+    func createAerialMap() {
+        guard !running, !kartiererBusy else { return }
+        guard let src = aerialMapSource else { kartiererState = "Keine Freispiel-Karte gefunden."; return }
+        let q = aerialQuality
+        let fm = FileManager.default, dir = Kartierer.tilesDir(cacheDir: aerialMapCacheDir, key: src.key)
+        try? fm.removeItem(atPath: dir)
+        do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try Kartierer.script(mod: !activeMod.isBase, map: src.mapName).write(toFile: dir + "/kartierer.txt", atomically: true, encoding: .utf8)
+        } catch { kartiererState = "Ordner nicht anlegbar: \(error.localizedDescription)"; return }
+        kartiererJob = (src.key, dir, q)
+        launch(.normal, scriptOverride: dir + "/kartierer.txt",
+               extraEnv: ["EM4_KARTIERER": dir, "EM4_KARTIERER_HALF": String(format: "%.0f", src.half), "EM4_KARTIERER_HOEHE": String(q.height)])
+        guard running else { kartiererJob = nil; return }
+        kartiererBusy = true
+        kartiererState = "Spiel startet und lädt die Karte \(src.title) …"
+        status = "Luftbild wird erstellt – bitte nicht ins Spielfenster klicken."
+        kartiererTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, let p = Kartierer.readPlan(dir), p.nx > 0 else { return }
+                self.kartiererState = "Kachel \(p.tiles.count) von \(p.nx * p.ny) aufgenommen …"
+                // Aufnahmen schon jetzt in JPEG umwandeln (PPM = 4–17 MB je Stück), im Hintergrund, nie doppelt
+                guard !self.kartiererConverting else { return }
+                self.kartiererConverting = true
+                Task.detached { Kartierer.convertShots(dir); await MainActor.run { self.kartiererConverting = false } }
+            }
+        }
+    }
+
+    private func kartiererFinish(_ job: (key: String, dir: String, quality: Kartierer.Quality), cancelled: Bool) {
+        kartiererTimer?.invalidate(); kartiererTimer = nil
+        kartiererJob = nil
+        let cache = aerialMapCacheDir
+        kartiererState = "Luftbild wird zusammengesetzt …"
+        Task.detached {
+            while await MainActor.run(body: { self.kartiererConverting }) { try? await Task.sleep(nanoseconds: 200_000_000) }
+            let err = Kartierer.stitch(dir: job.dir, cacheDir: cache, key: job.key, size: job.quality.size, quality: job.quality.rawValue) { t in
+                Task { @MainActor in self.kartiererState = t }
+            }
+            if err == nil || cancelled { try? FileManager.default.removeItem(atPath: job.dir) }
+            await MainActor.run {
+                self.kartiererBusy = false
+                if let e = err {
+                    self.kartiererState = cancelled ? "Abgebrochen." : "Luftbild nicht erstellt: \(e)"
+                } else {
+                    self.kartiererState = "Luftbild fertig (\(job.quality.size) px) – die FMS-Karte zeigt es ab sofort."
+                    self.status = "Luftbild erstellt."
+                }
+            }
+        }
     }
 
     private var terminating = false
@@ -296,10 +375,15 @@ final class Model: ObservableObject {
         let s = FMSServer(port: port, password: cfg.fmsPassword, configPath: activeMod.fmsConfig, logPath: Paths.gameLogfile,
                           eventsPath: Paths.fmsEvents, langDirs: Paths.langDirs,
                           logIncidents: activeMod.logIncidents.flatMap { LogIncidentParser(profile: $0, modDir: Mods.modsDir + "/" + activeMod.folder) })
-        s.maps = activeMod.profile?.fmsMap == false ? [] : FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
-        s.showIncidents = activeMod.profile?.fmsIncidents ?? true
+        // EM4_FMS_FORCE=1 (Tests): Einsätze und Karte auch für Profile, die sie (noch) abschalten (Fuchsburg)
+        let force = Paths.env["EM4_FMS_FORCE"] == "1"
+        s.maps = activeMod.profile?.fmsMap == false && !force ? [] : FMSMapSource.locateAll(game: Paths.game, modFolder: activeMod.folder, modTitle: activeMod.title)
+        s.showIncidents = force || (activeMod.profile?.fmsIncidents ?? true)
         s.markers = FMSMarkerStore(path: Paths.user + "/fms-marker.json")
+        s.vehiclesPath = Paths.fmsVehicles
+        s.gameMapPath = Paths.fmsGameMap
         s.mapCacheDir = Paths.user + "/fms-karten"
+        s.syncPeer = cfg.fmsSyncPeer.trimmingCharacters(in: .whitespaces).isEmpty ? nil : cfg.fmsSyncPeer
         s.ffmpeg = Paths.ffmpeg
         let hook = FMSNotifier(urlString: Paths.env["EM4_HA_WEBHOOK"] ?? cfg.haWebhookURL, events: Set(cfg.haEvents))
         hook.onResult = { [weak self] r in Task { @MainActor in self?.haResult = r } }
@@ -321,7 +405,10 @@ final class Model: ObservableObject {
         }
         fms = s
         fmsModFolder = activeMod.folder
+        s.advertise = Paths.env["EM4_FMS_BONJOUR"] != "0"
         s.start()
+        s.startSync()
+        if s.advertise { browseFMS() }
     }
     func testWebhook() {
         let h = FMSNotifier(urlString: cfg.haWebhookURL, events: Set(FMSEventKind.all))
@@ -332,7 +419,46 @@ final class Model: ObservableObject {
         webhookKeep = h
     }
     private var webhookKeep: FMSNotifier?
-    func stopFMS() { fms?.stop(); fms = nil; fmsRunning = false }
+    func stopFMS() { fms?.stop(); fms = nil; fmsRunning = false; fmsBrowser?.cancel(); fmsBrowser = nil; fmsPeers = [] }
+
+    // MARK: andere FMS im Netz (Bonjour, für den Marker-Abgleich im Multiplayer)
+    struct FMSPeer: Hashable, Identifiable { let name: String; let address: String; var id: String { address } }
+    @Published var fmsPeers: [FMSPeer] = []
+    private var fmsBrowser: NWBrowser?
+    func browseFMS() {
+        guard fmsBrowser == nil else { return }
+        let b = NWBrowser(for: .bonjourWithTXTRecord(type: FMSServer.bonjourType, domain: nil), using: .tcp)
+        let own = Set(FMSServer.lanAddresses())
+        let myPort = String(fmsPort)
+        b.browseResultsChangedHandler = { [weak self] results, _ in
+            var list: [FMSPeer] = []
+            for r in results {
+                guard case .bonjour(let txt) = r.metadata, let port = txt["port"] else { continue }
+                let ips = (txt["ips"] ?? "").split(separator: ",").map(String.init)
+                if port == myPort, ips.contains(where: { own.contains($0) }) || ips.isEmpty { continue }   // das eigene
+                guard let ip = ips.first(where: { !own.contains($0) }) ?? ips.first else { continue }
+                list.append(FMSPeer(name: txt["name"] ?? ip, address: "\(ip):\(port)"))
+            }
+            Task { @MainActor in
+                guard let self else { return }
+                let sorted = Array(Set(list)).sorted { $0.name < $1.name }
+                if sorted != self.fmsPeers {
+                    for p in sorted where !self.fmsPeers.contains(p) {
+                        FileHandle.standardError.write(Data("launcher: FMS im Netz gefunden: \(p.name) \(p.address)\n".utf8))
+                    }
+                    self.fmsPeers = sorted
+                }
+            }
+        }
+        b.start(queue: .main)
+        fmsBrowser = b
+    }
+    /// Abgleich-Partner setzen (Einstellung + sofort im laufenden Server)
+    func applySyncPeer(_ address: String) {
+        cfg.fmsSyncPeer = address
+        fms?.syncPeer = address.trimmingCharacters(in: .whitespaces).isEmpty ? nil : address
+        fms?.startSync()
+    }
 
     func localURL(withToken: Bool) -> String {
         var u = "http://localhost:\(fmsPort)/"

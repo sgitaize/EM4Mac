@@ -16,6 +16,9 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/resource.h>
+#ifdef __APPLE__
+#include <CoreFoundation/CoreFoundation.h>
+#endif
 #include "win32hle.h"
 #include "pe_loader.h"
 #include "host.h"
@@ -325,6 +328,12 @@ int main(int argc, char **argv) {
     /* SIGTERM (the launcher's "end game"), SIGINT, SIGHUP leave through hle_exit like ExitProcess: display-sleep
      * lock, sound, GL and window closed in order (a zombie kept the Mac awake). Before any thread. */
     hle_exit_on_signals();
+#endif
+#ifdef __APPLE__
+    /* No "reopen windows?" alert after a crash or kill: AppKit's NSPersistentUIRestorer runs it modally while SDL shows
+     * the window, the game then hangs before its first frame (seen 20.12.2026 on the mini after a killed run; in
+     * fullscreen the alert may not even be visible). A game has no windows to restore. */
+    CFPreferencesSetAppValue(CFSTR("ApplePersistenceIgnoreState"), kCFBooleanTrue, kCFPreferencesCurrentApplication);
 #endif
     /* NULL reads as zeros unless asked not to (HLE_NULL_READ=0): BFEMP scripts
      * now and then hand a deleted object to the engine (guest_mem.c) */

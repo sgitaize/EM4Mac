@@ -12,6 +12,8 @@ struct LogIncidentProfile {
     var eventScriptRel: String        // Skript mit "event == N) comment = "<Schluessel>"" (relativ zum Mod-Ordner)
     var defaultKey: String            // Schluessel, wenn das Skript zu einer Nummer nichts kennt (so macht es das Spiel)
     var keyKeywords: [(prefix: String, keyword: String)]   // Schluessel-Praefix -> Stichwort-Praefix (Kategorie), erster Treffer
+    /// Objekt, das die Mod beim Anmelden eines Einsatzes an dessen Ort setzt (Name in fahrzeuge.txt); nil = Einsaetze ohne Ort
+    var placeObjectName: String? = nil
 
     /// Fuchsburg: Scripts/Game/Command/FOXCallManager.script
     static let fox = LogIncidentProfile(
@@ -28,7 +30,10 @@ struct LogIncidentProfile {
             ("mod:Lang/de/Melder/EVENT_G", "GSG"),
             ("mod:Lang/de/Melder/EVENT_FEU", "FEU"), ("mod:Lang/de/Melder/EVENT_RAUU", "FEU"), ("mod:Lang/de/Melder/EVENT_HEIM", "FEU"),
             ("mod:Lang/de/Melder/EVENT_BMA", "FEU"), ("mod:Lang/de/Melder/EVENT_UH", "FEU"),
-        ])
+        ],
+        // RegisterCall: Game::CreateVehicle(PROTOIND, "FOXCM WAIT OBJECT") an der Einsatzstelle, im selben Zug ShowCall -> ShowEvent.
+        // Bleibt bei "unklare Lage" (Standard) stehen, bis Kraefte eintreffen; sonst hoechstens ein Bild (dann kein Ort).
+        placeObjectName: "FOXCM WAIT OBJECT")
 }
 
 enum LogIncidentAction {
@@ -46,6 +51,7 @@ final class LogIncidentParser {
     private var nextID = 1
     private var pending: (start: Int, end: Int, created: Bool)?
 
+    var placeObjectName: String? { p.placeObjectName }
     /// neue Partie: offene Plaetze vergessen (Meldertexte bleiben)
     func clearState() { slots = [:]; pending = nil }
 
@@ -94,5 +100,42 @@ final class LogIncidentParser {
         }
         if let g = groups(finished, line), let slot = g.first, let id = slots[slot] { slots[slot] = nil; return [.ende(id: id)] }
         return []
+    }
+}
+
+/// Ort fuer Log-Einsaetze: jedes neue Platzhalter-Objekt der Mod (fahrzeuge.txt, aufsteigende Objekt-ID = Anlegereihenfolge) gehoert
+/// zum naechsten neuen Einsatz aus dem Log, in derselben Reihenfolge (das Log kann dem Objekt nachlaufen und umgekehrt).
+/// Unverbrauchte Eintraege verfallen nach maxAge Sekunden, damit ein verlorener Partner die Reihenfolge nicht dauerhaft verschiebt.
+final class LogIncidentPlacer {
+    let name: String
+    var maxAge: Double = 90
+    private var seen = Set<Int>()
+    private var primed = false   // erster Stand nach dem Launcher-Start: vorhandene Objekte gehoeren zu Einsaetzen, die wir nicht kennen
+    private var places: [(t: Double, x: Double, y: Double)] = []
+    private var waiting: [(t: Double, id: Int)] = []
+    init(name: String) { self.name = name }
+
+    func reset() { seen = []; places = []; waiting = [] }
+
+    /// neuer Stand von fahrzeuge.txt
+    func positions(_ ps: [FMSVehiclePos], now: Double) -> [(id: Int, x: Double, y: Double)] {
+        if !primed { primed = true; seen = Set(ps.filter { $0.name == name }.map(\.id)); return [] }
+        for p in ps.filter({ $0.name == name && !seen.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
+            seen.insert(p.id); places.append((now, p.x, p.y))
+        }
+        return pair(now)
+    }
+    /// neuer Einsatz aus dem Log
+    func incident(_ id: Int, now: Double) -> [(id: Int, x: Double, y: Double)] {
+        waiting.append((now, id)); return pair(now)
+    }
+    private func pair(_ now: Double) -> [(id: Int, x: Double, y: Double)] {
+        places.removeAll { now - $0.t > maxAge }; waiting.removeAll { now - $0.t > maxAge }
+        var out: [(id: Int, x: Double, y: Double)] = []
+        while !places.isEmpty && !waiting.isEmpty {
+            let p = places.removeFirst(), w = waiting.removeFirst()
+            out.append((w.id, p.x, p.y))
+        }
+        return out
     }
 }

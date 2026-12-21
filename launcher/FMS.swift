@@ -1,5 +1,7 @@
 // FMS.swift - lokaler FMS-Statusserver ("FMS"): liest logfile.txt des Spiels, zeigt Fahrzeugstatus im Browser.
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 import Network
 import CryptoKit
 
@@ -62,6 +64,7 @@ final class FMSServer {
     private let configPath: String?   // nil = keine Fahrzeugliste (Grundspiel): nur Einsaetze
     private let langDirs: [String]
     private var incidentParser: LogIncidentParser?   // Einsaetze aus logfile.txt (Mod-Profil logIncidents), nil = nur einsaetze.txt
+    private var placer: LogIncidentPlacer?           // Ort dieser Einsaetze aus fahrzeuge.txt (Platzhalter-Objekt der Mod)
     /// Karte (FMSMap.swift): Minimap + Umrechnung, Marker-Datei, PNG-Cache; nil = kein Karten-Reiter
     var map: FMSMapSource? { maps.first }
     /// alle Karten der aktiven Mod; die Seite wählt per ?karte=<Schlüssel> (ohne: die erste, Freeplay)
@@ -70,12 +73,39 @@ final class FMSServer {
     var showIncidents = true
     private func pickMap(_ comps: URLComponents?) -> FMSMapSource? {
         if let k = comps?.queryItems?.first(where: { $0.name == "karte" })?.value, let m = maps.first(where: { $0.key == k }) { return m }
-        return map
+        return gameMap ?? map
     }
     var markers: FMSMarkerStore?
+    /// Fahrzeugpositionen aus dem Spiel (src/fix_fmsvehicles.c, FMSVehicles.swift); nil = keine Punkte auf der Karte
+    var vehiclesPath: String? { didSet { vehicleFile = vehiclesPath.map { FMSVehicleFile(path: $0) } } }
+    private var vehicleFile: FMSVehicleFile?
+    private var vpos: [String: FMSVehiclePos] = [:]   // Log-Name -> Position
+    /// Karte, die im Spiel läuft (src/fix_fmskarte.c); nil = unbekannt (dann gilt die Auswahl der Seite)
+    var gameMapPath: String? { didSet { gameMapFile = gameMapPath.map { FMSGameMapFile(path: $0) } } }
+    private var gameMapFile: FMSGameMapFile?
+    private var gameMap: FMSMapSource?
     var mapCacheDir = NSTemporaryDirectory() + "em4-fms-karten"
     var ffmpeg: String?
     private var mapPNG: [String: Data] = [:]
+    private var aerialCache: [String: (Date, Data)] = [:]
+    /// Luftbild des Kartierers (launcher/Kartierer.swift), falls erstellt: Übersicht 2048 px + Kachel-Pyramide; Stand = Änderungszeit der Übersicht
+    func aerialStamp(_ m: FMSMapSource) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: Kartierer.overviewPath(cacheDir: mapCacheDir, key: m.key))[.modificationDate]) as? Date
+    }
+    private func aerialOverview(_ m: FMSMapSource) -> Data? {
+        let p = Kartierer.overviewPath(cacheDir: mapCacheDir, key: m.key)
+        guard let d = (try? FileManager.default.attributesOfItem(atPath: p)[.modificationDate]) as? Date else { return nil }
+        if let c = aerialCache[p], c.0 == d { return c.1 }
+        guard let data = FileManager.default.contents(atPath: p) else { return nil }
+        aerialCache[p] = (d, data); return data
+    }
+    /// Kachel z/x/y der Pyramide (nur Zahlen im gültigen Bereich, kein Pfad aus der Anfrage)
+    private func aerialTile(_ m: FMSMapSource, _ comps: URLComponents?) -> Data? {
+        func q(_ n: String) -> Int? { comps?.queryItems?.first(where: { $0.name == n })?.value.flatMap { Int($0) } }
+        guard let info = Kartierer.pyramidInfo(cacheDir: mapCacheDir, key: m.key), let z = q("z"), let x = q("x"), let y = q("y"),
+              z >= 0, z < info.stufen, x >= 0, y >= 0, x < (1 << z), y < (1 << z) else { return nil }
+        return FileManager.default.contents(atPath: Kartierer.pyramidDir(cacheDir: mapCacheDir, key: m.key) + "/\(z)/\(x)_\(y).jpg")
+    }
 
     // Zustand (nur auf q)
     private var groups: [String] = []
@@ -105,6 +135,7 @@ final class FMSServer {
     /// langDirs: Ordner mit Sprachtabellen (*.xml), spaetere ueberschreiben fruehere
     init(port: UInt16, password: String, configPath: String?, logPath: String, eventsPath: String, langDirs: [String], logIncidents: LogIncidentParser? = nil) {
         incidentParser = logIncidents
+        placer = logIncidents?.placeObjectName.map { LogIncidentPlacer(name: $0) }
         self.port = port; self.password = password; self.configPath = configPath; self.langDirs = langDirs
         log = FileTail(path: logPath); evlog = FileTail(path: eventsPath)
     }
@@ -209,13 +240,110 @@ final class FMSServer {
                     }
                 }
                 l.newConnectionHandler = { [weak self] c in self?.accept(c) }
+                // Bonjour: andere Launcher im Netz finden das FMS für den Marker-Abgleich (Model.browseFMS)
+                if advertise {
+                    let ips = FMSServer.lanAddresses().joined(separator: ",")
+                    l.service = NWListener.Service(name: "\(syncName) :\(port)", type: FMSServer.bonjourType, domain: nil,
+                                                   txtRecord: NWTXTRecord(["port": String(port), "ips": ips, "name": syncName]))
+                }
                 l.start(queue: q)
                 listener = l
             } catch { onReady?("Port \(port): \(error.localizedDescription)") }
         }
     }
     func stop() {
-        q.sync { listener?.cancel(); listener = nil; timer?.cancel(); timer = nil }
+        q.sync { listener?.cancel(); listener = nil; timer?.cancel(); timer = nil; syncTimer?.cancel(); syncTimer = nil }
+    }
+
+    /// App-Symbol als PNG (180 px) für „Zum Home-Bildschirm“; nil ohne Symbol in den Ressourcen
+    static let iconPNG: Data? = {
+        let p = Paths.resources + "/EM4Mac.icns"
+        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: p) as CFURL, nil) else { return nil }
+        var best: CGImage?
+        for i in 0..<CGImageSourceGetCount(src) {
+            guard let im = CGImageSourceCreateImageAtIndex(src, i, nil) else { continue }
+            if im.width >= 180, best.map({ im.width < $0.width }) ?? true { best = im }
+        }
+        guard let b = best, let ctx = CGContext(data: nil, width: 180, height: 180, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.setFillColor(CGColor(red: 0.05, green: 0.07, blue: 0.09, alpha: 1)); ctx.fill(CGRect(x: 0, y: 0, width: 180, height: 180))
+        ctx.interpolationQuality = .high; ctx.draw(b, in: CGRect(x: 0, y: 0, width: 180, height: 180))
+        guard let out = ctx.makeImage() else { return nil }
+        let d = NSMutableData()
+        guard let dst = CGImageDestinationCreateWithData(d, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dst, out, nil)
+        return CGImageDestinationFinalize(dst) ? d as Data : nil
+    }()
+
+    // MARK: Marker-Abgleich (Multiplayer): eigenes FMS <-> FMS eines Mitspielers, symmetrisch, alle 5 s
+    /// Adresse des anderen FMS: "192.168.1.5", "192.168.1.5:8480" oder "http://host:8480/?k=passwort"; nil/leer = aus.
+    /// Nur eine Seite braucht die Adresse – die Gegenseite gleicht über ihre Antwort mit ab.
+    var syncPeer: String?
+    static let bonjourType = "_em4fms._tcp"
+    var advertise = true
+    var syncName = Host.current().localizedName ?? "FMS"
+    private var syncTimer: DispatchSourceTimer?
+    private var syncBusy = false
+    private var syncLastOK: Date?, syncError: String?
+    private var syncSeen: [String: Date] = [:]          // wer zuletzt mit uns abgeglichen hat (Name -> Zeit)
+
+    static func syncURL(_ peer: String, defaultPort: UInt16) -> URL? {
+        var t = peer.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return nil }
+        if !t.contains("://") { t = "http://" + t }
+        guard var c = URLComponents(string: t), let h = c.host, !h.isEmpty else { return nil }
+        if c.port == nil { c.port = Int(defaultPort) }
+        c.path = "/api/sync"
+        return c.url
+    }
+    func halfFor(_ key: String) -> Double? { maps.first(where: { $0.key == key })?.half ?? 16384 }
+    private func noteSyncPeer(_ headers: [String: String], _ o: [String: Any]) {
+        let n = String(((o["von"] as? String) ?? "Mitspieler").prefix(40))
+        syncSeen[n] = Date()
+    }
+    func startSync() {
+        q.async { [self] in
+            syncTimer?.cancel(); syncTimer = nil
+            guard let peer = syncPeer, let url = FMSServer.syncURL(peer, defaultPort: port) else { return }
+            let t = DispatchSource.makeTimerSource(queue: q)
+            t.schedule(deadline: .now() + 1, repeating: 5)
+            t.setEventHandler { [weak self] in self?.syncOnce(url) }
+            t.resume(); syncTimer = t
+        }
+    }
+    private func syncOnce(_ url: URL) {
+        guard !syncBusy, let st = markers else { return }
+        syncBusy = true
+        var body = st.syncState(); body["von"] = syncName
+        var r = URLRequest(url: url, timeoutInterval: 4)
+        r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.httpBody = try? JSONSerialization.data(withJSONObject: body)
+        URLSession.shared.dataTask(with: r) { [weak self] d, resp, e in
+            guard let self = self else { return }
+            self.q.async {
+                self.syncBusy = false
+                let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if code == 200, let d = d, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                    _ = st.merge(o, halfFor: { [weak self] k in self?.halfFor(k) })
+                    self.syncLastOK = Date(); self.syncError = nil
+                } else {
+                    self.syncError = code == 401 ? "Passwort falsch (Adresse mit ?k=<Passwort> angeben)" : (e?.localizedDescription ?? "Antwort \(code)")
+                }
+            }
+        }.resume()
+    }
+    /// Zustand für state.json: nil = Abgleich weder eingestellt noch von außen genutzt
+    private func syncJSON() -> Any {
+        let now = Date()
+        let partner = syncSeen.filter { now.timeIntervalSince($0.value) < 30 }.keys.sorted()
+        guard syncPeer?.isEmpty == false || !partner.isEmpty else { return NSNull() }
+        var o: [String: Any] = ["partner": partner]
+        if let p = syncPeer, !p.isEmpty {
+            o["mit"] = p.replacingOccurrences(of: #"([?&]k=)[^&]*"#, with: "$1…", options: .regularExpression)
+            o["ok"] = syncLastOK.map { now.timeIntervalSince($0) < 15 } ?? false
+            if let e = syncError { o["fehler"] = e }
+        }
+        return o
     }
 
     // MARK: Logdateien
@@ -234,17 +362,28 @@ final class FMSServer {
     /// Der Launcher hat einsaetze.txt vorher geleert; die Tails springen ans aktuelle Dateiende.
     func newGame() {
         q.async { [self] in
-            events = [:]
+            events = [:]; vpos = [:]; gameMap = nil
             for k in vehicles.keys { vehicles[k]?.status = nil }
             partieSince = Date().timeIntervalSince1970
             _ = log.readAll(); _ = evlog.readAll()
-            incidentParser?.clearState()
+            incidentParser?.clearState(); placer?.reset()
         }
     }
     private func poll() {
         let (lines, restarted) = log.poll()
         if restarted { for k in vehicles.keys { vehicles[k]?.status = nil } }   // Datei vom Spiel neu angelegt
         for l in lines { process(l); logIncident(l) }
+        if var vf = vehicleFile {
+            vf.poll(); vehicleFile = vf
+            if vf.changed {
+                vpos = FMSVehicleFile.match(logKeys: Array(vehicles.keys), positions: vf.positions)
+                if let pl = placer, showIncidents { place(pl.positions(vf.positions, now: Date().timeIntervalSince1970)) }
+            }
+        }
+        if var gf = gameMapFile {
+            gf.poll(); gameMapFile = gf
+            if gf.changed { gameMap = gf.name.flatMap { n in maps.first { $0.mapName.lowercased() == n } } }
+        }
         let (evs, evRestarted) = evlog.poll()
         if evRestarted { events = [:] }
         for l in evs { processEvent(l) }
@@ -309,14 +448,18 @@ final class FMSServer {
         let now = Date().timeIntervalSince1970
         for a in p.feed(line) {
             switch a {
-            case .reset: events = [:]
+            case .reset: events = [:]; placer?.reset()
             case .neu(let id, let key, let kw):
                 let text = strings[key] ?? ""
                 incidentNew(id: id, keyword: kw.isEmpty ? FMSServer.splitEventText(text).keyword : kw,
                             message: kw.isEmpty ? FMSServer.splitEventText(text).message : text, t: now)
+                if live, let pl = placer { place(pl.incident(id, now: now)) }   // Altlast beim Nachlesen: Ort unbekannt
             case .ende(let id): incidentEnd(id: id, erfolg: true, punkte: 0, t: now)
             }
         }
+    }
+    private func place(_ ps: [(id: Int, x: Double, y: Double)]) {
+        for p in ps where events[p.id] != nil { events[p.id]?.x = p.x; events[p.id]?.y = p.y }
     }
     private static let lineRE = try! NSRegularExpression(pattern: "!([\\w 0-9]+) (.+) \\-\\-(\\d+)\\-\\-")
     private func process(_ line: String) {
@@ -358,6 +501,7 @@ final class FMSServer {
         var counts: [String: Int] = [:]
         var gs: [[String: Any]] = []
         var known = 0, total = 0
+        let showPos = !vpos.isEmpty && (gameActive?() ?? true)   // Spiel beendet: letzte Positionen nicht stehen lassen
         for g in groups {
             // Bettenbelegung: der Wert ist die Zahl freier Betten, kein FMS-Status (zaehlt nicht mit)
             let beds = g.lowercased().hasPrefix("bettenbelegung")
@@ -366,7 +510,9 @@ final class FMSServer {
                 guard let v = vehicles[k] else { continue }
                 if !beds { total += 1 }
                 if let s = v.status, !beds { counts[String(s), default: 0] += 1; known += 1 }
-                vs.append(["id": v.log, "name": v.display, "status": v.status.map { $0 as Any } ?? NSNull(), "since": v.since])
+                var o: [String: Any] = ["id": v.log, "name": v.display, "status": v.status.map { $0 as Any } ?? NSNull(), "since": v.since]
+                if showPos, let p = vpos[k] { o["x"] = Int(p.x.rounded()); o["y"] = Int(p.y.rounded()) }
+                vs.append(o)
             }
             if !vs.isEmpty { gs.append(["name": g, "vehicles": vs, "beds": beds]) }
         }
@@ -384,6 +530,8 @@ final class FMSServer {
             "fms": configPath != nil,
             "logFound": log.seen || FileTail.fileID(log.path) != nil,
             "karte": map?.key ?? NSNull(),
+            "spielkarte": gameMap?.key ?? NSNull(),   // Fahrzeugpunkte gelten nur auf dieser Karte
+            "abgleich": syncJSON(),
             "einsaetze": showIncidents,
         ]
         return (try? JSONSerialization.data(withJSONObject: obj)) ?? Data("{}".utf8)
@@ -408,17 +556,17 @@ final class FMSServer {
         c.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, err in
             guard let self = self else { c.cancel(); return }
             var buf = acc; if let d = data { buf.append(d) }
-            if let r = buf.range(of: Data("\r\n\r\n".utf8)), buf.count - r.upperBound >= FMSServer.contentLength(buf[..<r.lowerBound]) || buf.count > 32768 { self.respond(c, buf) }
+            if let r = buf.range(of: Data("\r\n\r\n".utf8)), buf.count - r.upperBound >= FMSServer.contentLength(buf[..<r.lowerBound]) || buf.count > 1_200_000 { self.respond(c, buf) }
             else if buf.range(of: Data("\r\n\r\n".utf8)) == nil && buf.count > 16384 { self.respond(c, buf) }
             else if done || err != nil { c.cancel() }
             else { self.receive(c, buf) }
         }
     }
-    /// Content-Length aus dem Kopf (hoechstens 16 KB Koerper)
+    /// Content-Length aus dem Kopf (hoechstens 1 MB Koerper: Marker-Import/-Abgleich)
     static func contentLength(_ head: Data) -> Int {
         let t = String(data: head, encoding: .isoLatin1) ?? ""
         for l in t.components(separatedBy: "\r\n") where l.lowercased().hasPrefix("content-length:") {
-            return min(16384, max(0, Int(l.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0))
+            return min(1_048_576, max(0, Int(l.dropFirst(15).trimmingCharacters(in: .whitespaces)) ?? 0))
         }
         return 0
     }
@@ -426,7 +574,9 @@ final class FMSServer {
         SHA256.hash(data: Data(("em4fms:" + password).utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private func send(_ c: NWConnection, _ code: Int, _ reason: String, _ type: String, _ body: Data, extra: [String] = [], head: Bool = false) {
-        var h = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n"
+        var h = "HTTP/1.1 \(code) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.count)\r\n"
+        if !extra.contains(where: { $0.lowercased().hasPrefix("cache-control:") }) { h += "Cache-Control: no-store\r\n" }
+        h += "Connection: close\r\n"
         for e in extra { h += e + "\r\n" }
         h += "\r\n"
         var out = Data(h.utf8); if !head { out.append(body) }
@@ -444,6 +594,10 @@ final class FMSServer {
         let comps = URLComponents(string: "http://x" + target)
         let path = comps?.path ?? "/"
         var setCookie: [String] = []
+        if path == "/icon.png", method == "GET" || method == "HEAD" {   // Home-Bildschirm-Symbol: iOS lädt es ohne Anmeldung
+            guard let d = FMSServer.iconPNG else { return send(c, 404, "Not Found", "text/plain", Data()) }
+            return send(c, 200, "OK", "image/png", d, extra: ["Cache-Control: max-age=86400"], head: method == "HEAD")
+        }
         if !password.isEmpty {
             var ok = false
             if let k = comps?.queryItems?.first(where: { $0.name == "k" })?.value, k == password { ok = true; setCookie = ["Set-Cookie: fmsk=\(token()); Path=/; SameSite=Lax"] }
@@ -459,12 +613,28 @@ final class FMSServer {
         let head = method == "HEAD"
         if method == "POST" || method == "DELETE" {
             // nur Marker; JSON-Pflicht => Fremdseiten im Browser brauchen einen CORS-Vorabcheck, den es hier nicht gibt
-            guard path == "/api/marker" else { return send(c, 405, "Method Not Allowed", "text/plain", Data("nur GET".utf8)) }
+            guard ["/api/marker", "/api/marker/import", "/api/sync"].contains(path) else { return send(c, 405, "Method Not Allowed", "text/plain", Data("nur GET".utf8)) }
             if method == "POST", !(headers["content-type"] ?? "").lowercased().hasPrefix("application/json") {
                 return send(c, 415, "Unsupported Media Type", "text/plain; charset=utf-8", Data("JSON erwartet".utf8))
             }
             var body = Data()
             if let r = req.range(of: Data("\r\n\r\n".utf8)) { body = Data(req[r.upperBound...]) }
+            if path == "/api/marker/import" {
+                guard method == "POST", let m = pickMap(comps), let st = markers else { return send(c, 404, "Not Found", "application/json; charset=utf-8", Data("{\"fehler\":\"keine Karte\"}".utf8)) }
+                let replace = comps?.queryItems?.first(where: { $0.name == "ersetzen" })?.value == "1"
+                switch st.importMarkers(m.key, body: body, half: m.half, replace: replace) {
+                case .success(let r): return send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: r)) ?? Data("{}".utf8), extra: setCookie)
+                case .failure(let e): return send(c, 400, "Bad Request", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: ["fehler": e.text])) ?? Data())
+                }
+            }
+            if path == "/api/sync" {   // Abgleich mit einem anderen FMS (Multiplayer): beide Stände vereinigen, eigenen zurück
+                guard method == "POST", let st = markers, let o = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
+                    return send(c, 400, "Bad Request", "application/json; charset=utf-8", Data("{\"fehler\":\"Abgleich erwartet JSON\"}".utf8))
+                }
+                let r = st.merge(o, halfFor: { [weak self] k in self?.halfFor(k) })
+                noteSyncPeer(headers, o)
+                return send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: r)) ?? Data("{}".utf8), extra: setCookie)
+            }
             return markerChange(c, map: pickMap(comps), method: method, id: comps?.queryItems?.first(where: { $0.name == "id" })?.value, body: body, setCookie: setCookie)
         }
         switch path {
@@ -472,12 +642,30 @@ final class FMSServer {
             guard let m = pickMap(comps) else { return send(c, 404, "Not Found", "application/json; charset=utf-8", Data("{\"karte\":null}".utf8), head: head) }
             var o = m.infoJSON; o["marker"] = markers?.list(m.key) ?? []; o["symbole"] = FMSMarkerStore.symbols
             o["karten"] = maps.map { ["karte": $0.key, "name": $0.label] }
+            o["spiel"] = gameMap?.key ?? NSNull()
+            o["luftbild"] = aerialStamp(m).map { Int($0.timeIntervalSince1970) } ?? NSNull()
+            if aerialStamp(m) != nil, let pi = Kartierer.pyramidInfo(cacheDir: mapCacheDir, key: m.key) {
+                o["luftbild_groesse"] = pi.groesse; o["luftbild_stufen"] = pi.stufen; o["luftbild_kachel"] = pi.kachel
+            }
             send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: o)) ?? Data("{}".utf8), extra: setCookie, head: head)
         case "/karte.png":
             let m = pickMap(comps)
+            if let m = m, let jpg = aerialOverview(m) {
+                return send(c, 200, "OK", "image/jpeg", jpg, extra: setCookie, head: head)
+            }
             if let m = m, mapPNG[m.key] == nil { mapPNG[m.key] = m.png(cacheDir: mapCacheDir, ffmpeg: ffmpeg) }
             guard let png = m.flatMap({ mapPNG[$0.key] }) else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("kein Kartenbild (ffmpeg fehlt?)".utf8), head: head) }
             send(c, 200, "OK", "image/png", png, extra: setCookie, head: head)
+        case "/karte/kachel":
+            guard let m = pickMap(comps), let jpg = aerialTile(m, comps) else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("keine Kachel".utf8), head: head) }
+            send(c, 200, "OK", "image/jpeg", jpg, extra: setCookie + ["Cache-Control: max-age=86400"], head: head)
+        case "/api/marker/export":
+            guard let m = pickMap(comps), let st = markers else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("keine Karte".utf8), head: head) }
+            let o: [String: Any] = ["format": "em4mac-marker", "version": 1, "karte": m.key, "titel": m.title,
+                                    "exportiert": Int(Date().timeIntervalSince1970), "marker": st.list(m.key)]
+            let d = (try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys])) ?? Data("{}".utf8)
+            let fn = "marker-" + Kartierer.base(m.key) + ".json"
+            send(c, 200, "OK", "application/json; charset=utf-8", d, extra: setCookie + ["Content-Disposition: attachment; filename=\"\(fn)\""], head: head)
         case "/api/marker":
             guard let m = pickMap(comps), let st = markers else { return send(c, 404, "Not Found", "text/plain; charset=utf-8", Data("keine Karte".utf8), head: head) }
             send(c, 200, "OK", "application/json; charset=utf-8", (try? JSONSerialization.data(withJSONObject: ["karte": m.key, "marker": st.list(m.key)])) ?? Data("{}".utf8), extra: setCookie, head: head)
@@ -528,7 +716,7 @@ final class FMSServer {
 
 enum FMSPage {
     static let html = #"""
-<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="EM4 FMS"><meta name="theme-color" content="#0d1117"><link rel="apple-touch-icon" href="icon.png">
 <title>EM4Mac FMS – Einsatzübersicht</title>
 <style>
 :root{--bg:#0d1117;--card:#161b22;--line:#263040;--txt:#e6edf3;--dim:#8b98a8;--blue:#2f81f7;--orange:#f0883e;
@@ -619,17 +807,48 @@ body.nofms #legend,body.nofms #empty{display:none!important}
 body.map #legend,body.map #main,body.map #empty{display:none!important}body.map #mapview{display:flex}
 #mapbox{position:relative;flex:none;aspect-ratio:1;height:100%;max-width:70%;max-height:600px;background:#0a0f16;border:1px solid var(--line);border-radius:6px;overflow:hidden;cursor:crosshair}
 #mapbox img{position:absolute;inset:0;width:100%;height:100%;image-rendering:auto;user-select:none;-webkit-user-drag:none}
-.pt,.mk{position:absolute;transform:translate(-50%,-50%);z-index:2}
+#mapbox.lb{max-height:none;touch-action:none}#mapbox.drag{cursor:grabbing}
+#mapz{position:absolute;left:0;top:0;width:100%;height:100%;transform-origin:0 0}
+/* Vollbild (iPad): Karte füllt den Bildschirm, Seitenleiste als einblendbare Spalte darüber */
+body.mapfull #mapbox{position:fixed;inset:0;z-index:40;max-width:none;max-height:none;width:auto;height:auto;aspect-ratio:auto;border:0;border-radius:0}
+body.mapfull #zc{top:calc(.5em + env(safe-area-inset-top));right:calc(.5em + env(safe-area-inset-right))}
+body.mapfull #mapside{position:fixed;z-index:41;top:0;bottom:0;left:0;width:min(330px,80vw);padding:calc(10px + env(safe-area-inset-top)) 12px 12px calc(12px + env(safe-area-inset-left));background:rgba(13,17,23,.92);border-right:1px solid var(--line);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px)}
+body.mapfull.sidehide #mapside{display:none}
+/* Zeichnungen (Linie/Fläche) */
+#mapz svg.shp{position:absolute;left:0;top:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.shp polyline.v{fill:none}.shp .v{stroke-width:3;vector-effect:non-scaling-stroke;stroke-linejoin:round;stroke-linecap:round;pointer-events:none}
+.shp polygon.v{fill-opacity:.2}.shp .hit{fill:none;stroke:transparent;stroke-width:22;vector-effect:non-scaling-stroke;pointer-events:stroke;cursor:pointer}
+.shp g.sel .v{stroke-width:5}.shp .draft .v{stroke-dasharray:7 5}
+#drawbar{position:absolute;left:.5em;bottom:calc(.5em + env(safe-area-inset-bottom));z-index:6;display:none;flex-wrap:wrap;align-items:center;gap:.4em;max-width:calc(100% - 1em);background:rgba(13,17,23,.92);border:1px solid var(--orange);border-radius:.5em;padding:.45em .6em;font-size:.9em}
+#drawbar.on{display:flex}#drawbar select,#drawbar input{font:inherit;padding:.25em .4em;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:.35em}
+#drawbar input{width:11em}#drawbar button{font:inherit;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:.35em;padding:.2em .7em;cursor:pointer}
+#drawbar button:disabled{opacity:.4}#drawbar .e{color:var(--amber,#f0b429)}#mapside .draw{display:flex;gap:.5em;flex-wrap:wrap}
+#zc .fs{display:none}body.mapfull #zc .fs{display:block}body.mapfull #zc{display:flex}
+#tiles{position:absolute;inset:0;pointer-events:none}#tiles img{right:auto;bottom:auto;transition:opacity .15s}
+@media (max-width:900px){#mapview{flex-direction:column;overflow-y:auto}#mapbox{width:100%;max-width:100%;height:auto}#mapside{flex:none;overflow:visible}}
+#zc{position:absolute;right:.4em;top:.4em;z-index:4;display:none;flex-direction:column;gap:.25em}#mapbox.lb #zc{display:flex}
+#zc button{width:1.8em;height:1.8em;font:inherit;font-weight:700;color:var(--txt);background:rgba(13,17,23,.85);border:1px solid var(--line);border-radius:.35em;cursor:pointer;padding:0}
+#zc button:hover{border-color:var(--orange)}
+.pt,.mk{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:2}
 .pt{width:1.1em;height:1.1em;border-radius:50%;background:var(--kc,#f85149);border:2px solid #fff;box-shadow:0 0 0 3px rgba(0,0,0,.45),0 0 14px var(--kc,#f85149);animation:bl 1.2s infinite;pointer-events:none}
 .mk{min-width:1.7em;height:1.7em;padding:0 .2em;border-radius:.4em;background:rgba(13,17,23,.85);border:1px solid #f0c040;display:flex;align-items:center;justify-content:center;font-size:1em;cursor:pointer;z-index:3}
 .mk:hover,.mk.sel{background:#3a2f0a}
+.fz{position:absolute;transform:translate(-50%,-50%) scale(var(--iz,1));z-index:2;display:flex;align-items:center;gap:.25em;pointer-events:auto;cursor:default}
+.fz i{flex:none;width:.85em;height:.85em;border-radius:50%;background:var(--sc,#3b4452);border:1.5px solid #0d1117;box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}
+.fz b{position:absolute;left:1.1em;white-space:nowrap;font-size:.72em;font-weight:600;color:#e6edf3;text-shadow:0 0 3px #000,0 0 3px #000;pointer-events:none}
+#mapbox.nolab .fz b{display:none}
 #mapside{flex:1;min-width:0;display:flex;flex-direction:column;gap:10px;overflow-y:auto}
 #mapside select{align-self:flex-start;font:inherit;padding:.35em .6em;background:var(--card);color:inherit;border:1px solid var(--line);border-radius:.4em}
 #mapside h3{margin:.3em 0 .1em;font-size:.85em;color:#b8c4d4;letter-spacing:.06em;text-transform:uppercase}
 #mapside .row{display:flex;align-items:center;gap:.6em;background:var(--card);border:1px solid var(--line);border-radius:.4em;padding:.35em .6em;min-width:0}
 #mapside .row span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #mapside .row small{color:var(--dim)}
-#mapside .hint{color:var(--dim);font-size:.9em}
+#mapside .hint{color:var(--dim);font-size:.9em}#mapside .hint.warn{color:var(--amber,#f0b429)}
+#mapside .tgl{font-size:.9em;color:var(--dim);display:flex;align-items:center;gap:.3em;cursor:pointer}
+#mapside .fzr .st{flex:none;min-width:1.6em;text-align:center;border-radius:.3em;color:#0d1117;font-weight:700;padding:0 .2em}
+#mapside .fzr.go{cursor:pointer}#mapside .fzr.go:hover{border-color:var(--orange)}
+#mapside .io{display:flex;gap:.5em;flex-wrap:wrap}
+#mapside a.btn{font-size:.9em;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:.35em;padding:.15em .6em;text-decoration:none}
 #mapside button,#pop button{font:inherit;font-size:.9em;color:var(--txt);background:#21262d;border:1px solid var(--line);border-radius:.35em;padding:.15em .6em;cursor:pointer}
 #pop{position:absolute;z-index:5;display:none;background:#161b22;border:1px solid var(--orange);border-radius:.5em;padding:.6em;gap:.4em;flex-direction:column;width:15em;box-shadow:0 8px 24px rgba(0,0,0,.6);cursor:default}
 #pop.on{display:flex}#pop select,#pop input{font:inherit;font-size:.9em;color:var(--txt);background:#0d1117;border:1px solid var(--line);border-radius:.35em;padding:.2em .4em}
@@ -642,7 +861,7 @@ body.map #legend,body.map #main,body.map #empty{display:none!important}body.map 
 <div class="keys"><i>&#9664;</i><i>&#9654;</i><i><b></b></i><i><s></s></i></div></div></div></div>
 <div id="empty">Noch keine Fahrzeugmeldungen. Sobald im Spiel eine Karte gestartet wird, erscheinen die Fahrzeuge hier.</div>
 <main id="main"></main>
-<div id="mapview"><div id="mapbox"><img id="mapimg" alt=""><div id="pop"></div></div><div id="mapside"></div></div>
+<div id="mapview"><div id="mapbox"><div id="mapz"><img id="mapimg" alt=""></div><div id="zc"><button data-z="1" title="Vergrößern">+</button><button data-z="-1" title="Verkleinern">−</button><button data-z="0" title="Ganze Karte">⤢</button><button data-z="v" title="Vollbild ein/aus">⛶</button><button data-z="s" class="fs" title="Seitenleiste ein/aus">☰</button></div><div id="pop"></div><div id="drawbar"><b id="dbT"></b><select id="dbF"></select><input id="dbX" maxlength="120" placeholder="Hinweis (optional)"><button id="dbU">Zurück</button><button id="dbOK">Fertig</button><button id="dbC">Abbrechen</button><span class="e" id="dbE"></span></div></div><div id="mapside"></div></div>
 <script>
 const C={1:"#4ade80",2:"#15a34a",3:"#facc15",4:"#fb923c",5:"#f87171",6:"#6e7681",7:"#c084fc",8:"#60a5fa",9:"#22d3ee"};
 let names={},last=null;
@@ -787,6 +1006,10 @@ setInterval(renderEvents,1000);
 function render(j){
   skew=j.now-Date.now()/1000;
   names=j.states;last=j;
+  // neue Karte im Spiel: die Kartenseite folgt ihr (eigene Auswahl danach bleibt bis zum nächsten Kartenwechsel)
+  if(j.spielkarte&&j.spielkarte!==spielKarte){spielKarte=j.spielkarte;
+    if(mapSel!==spielKarte){mapSel=spielKarte;try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}
+      if(document.body.classList.contains("map"))loadMap()}}
   checkAlarm(j);renderEvents();if(!document.getElementById("pop").classList.contains("on"))renderMap();
   const lg=document.getElementById("legend");lg.replaceChildren();
   for(let s=1;s<=9;s++){const n=j.counts[s]||0,d=el("div","lg"+(n?"":" z"));d.style.setProperty("--sc",C[s]);d.append(el("i","",s),el("span","",names[s]||""),el("em","",n));lg.append(d)}
@@ -803,34 +1026,44 @@ async function tick(){
 }
 tick();setInterval(tick,1500);
 // ---- Karte: Minimap des Spiels, offene Einsaetze als Punkte, eigene Marker (bleiben ueber Partien, je Karte) ----
-const SYM={tuer:["🚪","Tür öffnen nötig"],radioaktiv:["☢️","Radioaktiv"],gefahrgut:["⚠️","Gefahrgut"],zufahrt:["🚧","Zufahrt eng"],hydrant:["💧","Hydrant"],text:["✎","Freitext"]};
+const SYM={tuer:["🚪","Tür öffnen nötig"],radioaktiv:["☢️","Radioaktiv"],gefahrgut:["⚠️","Gefahrgut"],zufahrt:["🚧","Zufahrt eng"],hydrant:["💧","Hydrant"],
+  einsatzleitung:["🚩","Einsatzleitung"],bereitstellung:["🅿️","Bereitstellungsraum"],sammelstelle:["⛑️","Verletztensammelstelle"],
+  absperrung:["⛔","Absperrung"],landeplatz:["🚁","Hubschrauber-Landeplatz"],wasser:["🌊","Wasserentnahme"],text:["✎","Freitext"],
+  linie:["〰","Linie"],flaeche:["▱","Fläche"]};
 const KC={feuer:"#f85149",rettung:"#f0f6fc",polizei:"#2f81f7",technik:"#facc15",gefahrgut:"#fb923c",sonst:"#c084fc"};
 let mapInfo=null,markers=[],selMk=null;
 const api=p=>p+location.search;
-let mapSel=null;try{mapSel=localStorage.getItem("fmsKarteWahl")}catch(e){}
+let mapSel=null,spielKarte=null;try{mapSel=localStorage.getItem("fmsKarteWahl")}catch(e){}
 const mapApi=(p,extra)=>{const q=new URLSearchParams(location.search);if(mapSel)q.set("karte",mapSel);if(extra)for(const k in extra)q.set(k,extra[k]);const s=q.toString();return p+(s?"?"+s:"")};
 function w2p(x,y){const w=mapInfo.welt;return[(x-w.xmin)/(w.xmax-w.xmin)*100,(w.ymax-y)/(w.ymax-w.ymin)*100]}
 function p2w(px,py){const w=mapInfo.welt;return[w.xmin+px*(w.xmax-w.xmin),w.ymax-py*(w.ymax-w.ymin)]}
 async function loadMap(){
   try{const r=await fetch(mapApi("api/karte"),{cache:"no-store"});if(!r.ok)throw 0;const j=await r.json();
-    if(!mapInfo||mapInfo.karte!==j.karte)document.getElementById("mapimg").src=mapApi("karte.png",{karte:j.karte,v:"hq"});
+    if(!mapInfo||mapInfo.karte!==j.karte||mapInfo.luftbild!==j.luftbild){
+      document.getElementById("mapimg").src=mapApi("karte.png",j.luftbild?{karte:j.karte,v:"lb"+j.luftbild}:{karte:j.karte,v:"hq"});
+      tilesEl.replaceChildren();document.getElementById("mapbox").classList.toggle("lb",!!j.luftbild);if(!mapInfo||mapInfo.karte!==j.karte||!j.luftbild)zoomTo(1)}
     mapInfo=j;markers=j.marker||[];document.getElementById("tab").classList.add("has");renderMap()}
   catch(e){mapInfo=null;document.getElementById("tab").classList.remove("has");   // Mod ohne Karte (z. B. Fuchsburg): zurück zur Statusansicht
     if(document.body.classList.contains("map")){document.body.classList.remove("map");document.getElementById("tab").textContent="Karte";relayout()}}
 }
 function setMode(m){document.body.classList.toggle("map",m);document.getElementById("tab").textContent=m?"Status":"Karte";
-  try{localStorage.setItem("fmsKarte",m?"1":"0")}catch(e){}if(m)loadMap();else relayout()}
+  try{localStorage.setItem("fmsKarte",m?"1":"0")}catch(e){}if(m)loadMap();else{document.body.classList.remove("mapfull");relayout()}}
 document.getElementById("tab").addEventListener("click",()=>setMode(!document.body.classList.contains("map")));
 function pin(cls,x,y){const d=el("div",cls),[l,t]=w2p(x,y);d.style.left=l+"%";d.style.top=t+"%";return d}
 function renderMap(){
   if(!mapInfo||!document.body.classList.contains("map"))return;
   const box=document.getElementById("mapbox"),img=document.getElementById("mapimg"),pop=document.getElementById("pop");
   const evs=((last&&last.events)||[]),pos=evs.filter(e=>e.x!=null);
-  const items=[img,pop];
+  const items=[img,tilesEl,shapeSvg()];
   for(const e of pos){const d=pin("pt",e.x,e.y);d.style.setProperty("--kc",KC[e.kategorie]||KC.sonst);items.push(d)}
-  for(const m of markers){const d=pin("mk"+(selMk===m.id?" sel":""),m.x,m.y);d.textContent=(SYM[m.symbol]||SYM.text)[0];
+  const fz=[];if(!last||!last.spielkarte||last.spielkarte===mapInfo.karte)   // Punkte nur auf der Karte, die im Spiel läuft
+    for(const g of ((last&&last.groups)||[]))if(!g.beds)for(const v of g.vehicles)if(v.x!=null&&(!onlyAct||isAct(v)))fz.push(v);
+  for(const v of fz){const d=pin("fz",v.x,v.y),names=(last&&last.states)||{};d.style.setProperty("--sc",C[v.status]||"#3b4452");
+    d.title=v.name+" – "+(v.status?v.status+" "+(names[v.status]||""):"noch keine Meldung");d.append(el("i"),el("b","",v.name));items.push(d)}
+  box.classList.toggle("nolab",fz.length>40);
+  for(const m of markers){if(m.punkte)continue;const d=pin("mk"+(selMk===m.id?" sel":""),m.x,m.y);d.textContent=(SYM[m.symbol]||SYM.text)[0];
     d.title=(SYM[m.symbol]||SYM.text)[1]+(m.text?": "+m.text:"");d.dataset.id=m.id;items.push(d)}
-  box.replaceChildren(...items);
+  document.getElementById("mapz").replaceChildren(...items);
   const side=document.getElementById("mapside");
   if(document.activeElement&&document.activeElement.id==="mapsel")return;   // Liste offen: Seitenleiste nicht neu aufbauen
   const out=[el("h3","",mapInfo.titel+" – Karte")];
@@ -842,29 +1075,166 @@ function renderMap(){
       sel.onchange=()=>{mapSel=sel.value;sel.blur();try{localStorage.setItem("fmsKarteWahl",mapSel)}catch(e){}closePop();loadMap()}}
     if(document.activeElement!==sel)sel.value=mapInfo.karte;out.push(sel)}
   else out.push(el("div","hint",mapInfo.name||""));
-  out.push(el("div","hint","Klick auf die Karte setzt einen Marker. Klick auf einen Marker zeigt ihn an bzw. löscht ihn."));
+  out.push(el("div","hint","Tippen auf die Karte setzt einen Marker, Tippen auf einen Marker oder eine Zeichnung zeigt sie an bzw. löscht sie."));
   out.push(el("h3","","Offene Einsätze ("+evs.length+")"));
   if(!evs.length)out.push(el("div","hint","keine"));
   for(const e of evs){const r=el("div","row");r.append(el("b","",e.keyword),el("span","",e.message||""),el("small","",e.x!=null?dur(e.since):"ohne Ort"));out.push(r)}
+  if(fz.length)out.push(el("div","hint",fz.length+" Fahrzeuge auf der Karte"+(fz.length>40?" (Namen beim Überfahren)":"")));
+  // aktive Fahrzeuge (nicht 1/2 = frei, nicht 6 = außer Dienst, nicht ohne Meldung): Tippen zeigt das Fahrzeug auf der Karte
+  const act=[];for(const g of ((last&&last.groups)||[]))if(!g.beds)for(const v of g.vehicles)if(isAct(v))act.push(v);
+  if(last&&last.groups&&last.groups.length){
+    out.push(el("h3","","Aktive Fahrzeuge ("+act.length+")"));
+    const tg=el("label","tgl"),cb=el("input");cb.type="checkbox";cb.checked=onlyAct;
+    cb.onchange=()=>{onlyAct=cb.checked;try{localStorage.setItem("fmsNurAktiv",onlyAct?"1":"0")}catch(e){}renderMap()};
+    tg.append(cb,document.createTextNode(" nur aktive Fahrzeuge auf der Karte"));out.push(tg);
+    if(!act.length)out.push(el("div","hint","keine (Status 1/2 = frei, 6 = außer Dienst)"));
+    const names=(last&&last.states)||{};
+    act.sort((a,b)=>(a.status-b.status)||String(a.name).localeCompare(String(b.name),"de"));
+    for(const v of act){const r=el("div","row fzr"),b=el("b","st",String(v.status));b.style.background=C[v.status]||"#3b4452";
+      r.append(b,el("span","",v.name),el("small","",(names[v.status]||"")+(v.x==null?" · ohne Ort":"")));
+      if(v.x!=null){r.classList.add("go");r.onclick=()=>centerOn(v.x,v.y)}out.push(r)}}
   out.push(el("h3","","Eigene Marker ("+markers.length+")"));
   if(!markers.length)out.push(el("div","hint","noch keine"));
-  for(const m of markers){const r=el("div","row"),s=SYM[m.symbol]||SYM.text,b=el("button","","Löschen");
-    r.append(el("b","",s[0]),el("span","",s[1]+(m.text?": "+m.text:"")));b.onclick=()=>delMarker(m.id);r.append(b);
+  const dw=el("div","draw"),dl=el("button","","〰 Linie zeichnen"),df=el("button","","▱ Fläche zeichnen");
+  dl.onclick=()=>startDraw("linie");df.onclick=()=>startDraw("flaeche");dw.append(dl,df);out.push(dw);
+  for(const m of markers){const r=el("div","row fzr go"),s=SYM[m.symbol]||SYM.text,b=el("button","","Löschen");
+    const ico=el("b","",s[0]);if(m.punkte)ico.style.color=(FARBE[m.farbe]||FARBE.rot)[0];
+    r.append(ico,el("span","",s[1]+(m.punkte?" ("+m.punkte.length+" Punkte)":"")+(m.text?": "+m.text:"")));
+    b.onclick=ev=>{ev.stopPropagation();delMarker(m.id)};r.append(b);r.onclick=()=>centerOn(m.x,m.y);
     r.onmouseenter=()=>{selMk=m.id;renderMarkSel()};r.onmouseleave=()=>{selMk=null;renderMarkSel()};out.push(r)}
+  // Export/Import der Marker dieser Karte, Abgleich mit Mitspielern
+  const io=el("div","io"),ex=el("a","btn","Exportieren"),im=el("button","","Importieren …");
+  ex.href=mapApi("api/marker/export",{karte:mapInfo.karte});ex.setAttribute("download","");
+  im.onclick=()=>impFile.click();io.append(ex,im);out.push(io);
+  if(impMsg)out.push(el("div","hint",impMsg));
+  const ab=last&&last.abgleich;
+  if(ab){const t=(ab.mit?"Abgleich mit "+ab.mit+": "+(ab.ok?"verbunden":(ab.fehler||"keine Antwort")):"")+
+      (ab.partner&&ab.partner.length?(ab.mit?" · ":"")+"gleicht ab: "+ab.partner.join(", "):"");
+    out.push(el("div","hint"+(ab.mit&&!ab.ok?" warn":""),t))}
   side.replaceChildren(...out);
 }
+let onlyAct=false;try{onlyAct=localStorage.getItem("fmsNurAktiv")==="1"}catch(e){}
+function isAct(v){return v.status!=null&&![1,2,6].includes(+v.status)}
+function centerOn(x,y){const box=document.getElementById("mapbox"),W=box.clientWidth,H=box.clientHeight,[l,t]=w2p(x,y);
+  const z=Math.max(ZM.z,mapInfo&&mapInfo.luftbild?4:1);ZM.z=z;const S=SZ();ZM.x=W/2-l/100*S*z;ZM.y=H/2-t/100*S*z;applyZoom()}
+// Import: ein festes Datei-Feld (die Seitenleiste wird laufend neu gebaut, ein Feld darin verlöre die Auswahl)
+let impMsg="";const impFile=document.createElement("input");impFile.type="file";impFile.accept=".json,application/json";impFile.style.display="none";
+document.body.append(impFile);
+impFile.onchange=async()=>{const f=impFile.files[0];impFile.value="";if(!f||!mapInfo)return;
+  const rep=confirm("Marker aus „"+f.name+"“ importieren.\nOK = zu den vorhandenen hinzufügen, Abbrechen = gar nicht importieren.");if(!rep)return;
+  try{const r=await fetch(mapApi("api/marker/import",{karte:mapInfo.karte}),{method:"POST",headers:{"Content-Type":"application/json"},body:await f.text()});
+    const j=await r.json();impMsg=r.ok?("Import: "+j.neu+" neu, "+j.vorhanden+" schon da"+(j.ungueltig?", "+j.ungueltig+" ungültig":"")+(j.andere_karte?" (Datei war für "+j.andere_karte+")":"")):("Import fehlgeschlagen: "+(j.fehler||r.status))}
+  catch(e){impMsg="Import fehlgeschlagen: "+e}
+  loadMap()};
+// Zeichnungen: Linie/Fläche als Marker mit Punktliste (Server prüft, Abgleich/Export wie Marker)
+const FARBE={rot:["#e5484d","Rot"],gelb:["#f2c94c","Gelb"],blau:["#4c8dff","Blau"],gruen:["#3fbf6a","Grün"],weiss:["#eef1f5","Weiß"]};
+const SVGNS="http://www.w3.org/2000/svg";let DRAW=null;
+function svgEl(t,a){const e=document.createElementNS(SVGNS,t);for(const k in a)e.setAttribute(k,a[k]);return e}
+function shapeG(pts,typ,farbe,cls){const g=svgEl("g",{class:cls||""}),P=pts.map(p=>w2p(p[0],p[1]).map(v=>v.toFixed(3)).join(",")).join(" "),t=typ==="flaeche"?"polygon":"polyline",c=(FARBE[farbe]||FARBE.rot)[0];
+  g.append(svgEl(t,{points:P,class:"v",stroke:c,fill:typ==="flaeche"?c:"none"}),svgEl(t,{points:P,class:"hit"}));return g}
+function shapeSvg(){const sv=svgEl("svg",{class:"shp",viewBox:"0 0 100 100",preserveAspectRatio:"none"});
+  for(const m of markers)if(m.punkte){const g=shapeG(m.punkte,m.symbol,m.farbe,"sh"+(selMk===m.id?" sel":""));g.dataset.id=m.id;
+    const ti=svgEl("title");ti.textContent=(SYM[m.symbol]||SYM.text)[1]+(m.text?": "+m.text:"");g.append(ti);sv.append(g)}
+  if(DRAW&&DRAW.pts.length){const g=shapeG(DRAW.pts,DRAW.pts.length>=3?DRAW.typ:"linie",DRAW.farbe,"draft"),[l,t]=w2p(DRAW.pts[0][0],DRAW.pts[0][1]);
+    g.append(svgEl("circle",{cx:l,cy:t,r:(.7/ZM.z).toFixed(3),fill:(FARBE[DRAW.farbe]||FARBE.rot)[0]}));sv.append(g)}
+  return sv}
+function updShapes(){const z=document.getElementById("mapz"),o=z.querySelector("svg.shp");if(o)o.replaceWith(shapeSvg())}
+const dbF=document.getElementById("dbF");for(const k in FARBE){const o=el("option","",FARBE[k][1]);o.value=k;dbF.append(o)}
+function startDraw(typ){if(!mapInfo)return;closePop();let f="rot";try{f=localStorage.getItem("fmsFarbe")||"rot"}catch(e){}
+  DRAW={typ,pts:[],farbe:FARBE[f]?f:"rot"};dbF.value=DRAW.farbe;document.getElementById("dbX").value="";document.getElementById("dbE").textContent="";
+  if(innerWidth<700&&document.body.classList.contains("mapfull"))document.body.classList.add("sidehide");
+  document.getElementById("drawbar").classList.add("on");updDraw()}
+function updDraw(){if(!DRAW)return;const n=DRAW.pts.length,min=DRAW.typ==="linie"?2:3;
+  document.getElementById("dbT").textContent=(DRAW.typ==="linie"?"Linie":"Fläche")+": "+n+" Punkt"+(n===1?"":"e")+(n<min?" – auf die Karte tippen":"");
+  document.getElementById("dbOK").disabled=n<min;document.getElementById("dbU").disabled=!n;updShapes()}
+function endDraw(){DRAW=null;document.getElementById("drawbar").classList.remove("on");updShapes()}
+dbF.onchange=()=>{if(!DRAW)return;DRAW.farbe=dbF.value;try{localStorage.setItem("fmsFarbe",dbF.value)}catch(e){}updDraw()};
+document.getElementById("dbU").onclick=()=>{if(DRAW){DRAW.pts.pop();updDraw()}};
+document.getElementById("dbC").onclick=endDraw;
+document.getElementById("dbOK").onclick=async()=>{if(!DRAW)return;const e=document.getElementById("dbE");
+  try{const r=await fetch(mapApi("api/marker",{karte:mapInfo.karte}),{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({symbol:DRAW.typ,punkte:DRAW.pts.map(p=>[Math.round(p[0]),Math.round(p[1])]),farbe:DRAW.farbe,text:document.getElementById("dbX").value})});
+    const j=await r.json();if(!r.ok){e.textContent=j.fehler||"Fehler";return}endDraw();loadMap()}catch(_){e.textContent="Verbindung verloren"}};
+document.getElementById("dbX").onkeydown=k=>{if(k.key==="Enter"&&!document.getElementById("dbOK").disabled)document.getElementById("dbOK").onclick();if(k.key==="Escape")endDraw()};
 function renderMarkSel(){for(const d of document.querySelectorAll(".mk"))d.classList.toggle("sel",d.dataset.id===selMk)}
 function popAt(px,py){const p=document.getElementById("pop");p.style.left=Math.min(px*100,62)+"%";p.style.top=Math.min(py*100,70)+"%";p.classList.add("on");return p}
 function closePop(){document.getElementById("pop").classList.remove("on")}
+// Zoom/Verschieben (Luftbild): #mapz wird skaliert/verschoben, Punkte und Marker gegenskaliert (--iz), Rand bleibt bedeckt.
+// Darüber die Kachel-Pyramide (Kartierer): je Zoom die Stufe, deren Pixel etwa den Bildschirmpixeln entsprechen, nur sichtbare Kacheln.
+const ZM={z:1,x:0,y:0};let dragged=false;
+function SZ(){const b=document.getElementById("mapbox");return Math.min(b.clientWidth,b.clientHeight)||600}const tilesEl=el("div");tilesEl.id="tiles";let tileRaf=0;
+function zmax(){const W=SZ();return mapInfo&&mapInfo.luftbild_groesse?Math.min(64,Math.max(10,mapInfo.luftbild_groesse*2/W)):10}
+function zoomTo(z,cx,cy){const box=document.getElementById("mapbox"),W=box.clientWidth,H=box.clientHeight;
+  z=Math.max(1,Math.min(zmax(),z));if(cx==null){cx=W/2;cy=H/2}
+  ZM.x=cx-(cx-ZM.x)*z/ZM.z;ZM.y=cy-(cy-ZM.y)*z/ZM.z;ZM.z=z;applyZoom()}
+function applyZoom(){const box=document.getElementById("mapbox"),W=box.clientWidth,H=box.clientHeight,mz=document.getElementById("mapz");
+  const S=SZ(),C=S*ZM.z;mz.style.width=mz.style.height=S+"px";
+  ZM.x=C<=W?(W-C)/2:Math.min(0,Math.max(W-C,ZM.x));ZM.y=C<=H?(H-C)/2:Math.min(0,Math.max(H-C,ZM.y));
+  mz.style.transform="translate("+ZM.x+"px,"+ZM.y+"px) scale("+ZM.z+")";mz.style.setProperty("--iz",1/ZM.z);
+  if(!tileRaf)tileRaf=setTimeout(()=>{tileRaf=0;updTiles()},30)}   // kein requestAnimationFrame: ruht in unsichtbaren Ansichten
+function updTiles(){
+  const st=mapInfo&&mapInfo.luftbild&&mapInfo.luftbild_stufen;if(!st){tilesEl.replaceChildren();return}
+  const box=document.getElementById("mapbox"),W=box.clientWidth,H=box.clientHeight,S=SZ(),ts=mapInfo.luftbild_kachel||512;
+  const need=S*ZM.z*(window.devicePixelRatio||1);let L=0;while(L<st-1&&ts*(1<<L)<need)L++;
+  if(ts*(1<<L)<=2048){tilesEl.replaceChildren();return}          // die Übersicht (2048) reicht
+  const n=1<<L,f=v=>Math.max(0,Math.min(n-1,v));
+  const x0=f(Math.floor(-ZM.x/(S*ZM.z)*n)),x1=f(Math.ceil((W-ZM.x)/(S*ZM.z)*n)-1),y0=f(Math.floor(-ZM.y/(S*ZM.z)*n)),y1=f(Math.ceil((H-ZM.y)/(S*ZM.z)*n)-1);
+  const have={};for(const c of tilesEl.children)have[c.dataset.k]=c;const keep=[];
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){const k=L+"/"+x+"/"+y;let im=have[k];
+    if(!im){im=document.createElement("img");im.dataset.k=k;im.alt="";im.draggable=false;const w=100/n;
+      im.style.cssText="left:"+(x*w)+"%;top:"+(y*w)+"%;width:"+(w+.02)+"%;height:"+(w+.02)+"%;opacity:0";
+      im.onload=()=>{im.style.opacity=1};im.src=mapApi("karte/kachel",{karte:mapInfo.karte,z:L,x,y,v:"lb"+mapInfo.luftbild})}
+    keep.push(im)}
+  // gröbere/feinere Kacheln bleiben stehen, bis die neuen geladen sind (kein Flackern); danach weg
+  const old=[...tilesEl.children].filter(c=>!keep.includes(c));tilesEl.replaceChildren(...old,...keep);
+  if(old.length){const t=setTimeout(()=>{for(const o of old)o.remove()},700);keep.forEach(k=>k.addEventListener("load",()=>{},{once:true}));void t}}
+document.getElementById("zc").addEventListener("click",ev=>{ev.stopPropagation();const b=ev.target.closest("button");if(!b)return;
+  if(b.dataset.z==="v"){setFull(!document.body.classList.contains("mapfull"));return}
+  if(b.dataset.z==="s"){document.body.classList.toggle("sidehide");return}
+  const d=+b.dataset.z;if(!d){ZM.z=1;ZM.x=0;ZM.y=0;applyZoom()}else zoomTo(ZM.z*(d>0?1.6:1/1.6))});
+function setFull(on){const c=document.getElementById("mapbox"),cx=c.clientWidth/2,cy=c.clientHeight/2,S0=SZ();
+  const fx=(cx-ZM.x)/(S0*ZM.z),fy=(cy-ZM.y)/(S0*ZM.z);   // Kartenmitte (0..1) bleibt in der Mitte
+  document.body.classList.toggle("mapfull",on);if(on&&innerWidth<700)document.body.classList.add("sidehide");
+  try{localStorage.setItem("fmsVollbild",on?"1":"0")}catch(e){}
+  const W=c.clientWidth,H=c.clientHeight,S=SZ();ZM.x=W/2-fx*S*ZM.z;ZM.y=H/2-fy*S*ZM.z;applyZoom()}
+addEventListener("keydown",ev=>{if(ev.key==="Escape"&&document.body.classList.contains("mapfull")&&!document.getElementById("pop").classList.contains("on"))setFull(false)});
+document.getElementById("mapbox").addEventListener("wheel",ev=>{if(!mapInfo||!mapInfo.luftbild)return;ev.preventDefault();
+  const r=document.getElementById("mapbox").getBoundingClientRect();zoomTo(ZM.z*Math.exp(-ev.deltaY*(ev.ctrlKey?.01:.0015)),ev.clientX-r.left,ev.clientY-r.top)},{passive:false});
+// Gesten (Maus, Finger, Stift): ein Zeiger verschiebt, zwei Finger zoomen um ihre Mitte; Bewegung > 5 px ist kein Klick/Tippen
+const PT=new Map();let gest=null;
+function mid(){const a=[...PT.values()];return a.length<2?a[0]:{x:(a[0].x+a[1].x)/2,y:(a[0].y+a[1].y)/2,d:Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y)}}
+document.getElementById("mapbox").addEventListener("pointerdown",ev=>{
+  if(!mapInfo||!mapInfo.luftbild||(ev.pointerType==="mouse"&&ev.button!==0)||ev.target.closest("#pop,#zc,.mk,#drawbar"))return;
+  const r=document.getElementById("mapbox").getBoundingClientRect();PT.set(ev.pointerId,{x:ev.clientX-r.left,y:ev.clientY-r.top});
+  if(PT.size===1){dragged=false;gest={sx:ev.clientX,sy:ev.clientY,last:mid()}}else gest={sx:0,sy:0,last:mid(),pinch:true}});
+window.addEventListener("pointermove",ev=>{if(!gest||!PT.has(ev.pointerId))return;
+  const r=document.getElementById("mapbox").getBoundingClientRect();PT.set(ev.pointerId,{x:ev.clientX-r.left,y:ev.clientY-r.top});
+  const m=mid(),l=gest.last;
+  if(!dragged&&!gest.pinch&&Math.hypot(ev.clientX-gest.sx,ev.clientY-gest.sy)<5)return;
+  dragged=true;document.getElementById("mapbox").classList.add("drag");
+  if(PT.size>=2&&l.d&&m.d){ZM.x+=m.x-l.x;ZM.y+=m.y-l.y;zoomTo(ZM.z*m.d/l.d,m.x,m.y)}
+  else if(PT.size===1&&ZM.z>1){ZM.x+=m.x-l.x;ZM.y+=m.y-l.y;applyZoom()}
+  gest.last=m});
+function ptEnd(ev){if(!PT.delete(ev.pointerId))return;if(PT.size)gest.last=mid();else{gest=null;document.getElementById("mapbox").classList.remove("drag")}}
+window.addEventListener("pointerup",ptEnd);window.addEventListener("pointercancel",ptEnd);
+window.addEventListener("resize",()=>applyZoom());
 document.getElementById("mapbox").addEventListener("click",ev=>{
-  if(!mapInfo||ev.target.closest("#pop"))return;
-  const box=document.getElementById("mapbox"),r=box.getBoundingClientRect(),px=(ev.clientX-r.left)/r.width,py=(ev.clientY-r.top)/r.height;
+  if(dragged){dragged=false;return}   // Ziehen ist kein Klick
+  if(!mapInfo||ev.target.closest("#pop,#zc,#drawbar"))return;
+  const box=document.getElementById("mapbox"),r=box.getBoundingClientRect(),zr=document.getElementById("mapz").getBoundingClientRect();
+  const px=(ev.clientX-r.left)/r.width,py=(ev.clientY-r.top)/r.height,mx=(ev.clientX-zr.left)/zr.width,my=(ev.clientY-zr.top)/zr.height;
+  if(mx<0||mx>1||my<0||my>1){closePop();return}   // Rand neben der Karte (Vollbild)
+  if(DRAW){if(DRAW.pts.length<200)DRAW.pts.push(p2w(mx,my));updDraw();return}
+  const sh=ev.target.closest("g.sh");
+  if(sh){const m=markers.find(x=>x.id===sh.dataset.id);if(!m)return;const s=SYM[m.symbol]||SYM.text,p=popAt(px,py),b=el("div","b"),del=el("button","","Löschen"),cl=el("button","","Schließen");
+    del.onclick=()=>{closePop();delMarker(m.id)};cl.onclick=closePop;b.append(del,cl);
+    p.replaceChildren(el("b","",s[0]+" "+s[1]+" · "+(FARBE[m.farbe]||FARBE.rot)[1]),el("span","",m.text||""),el("small","",m.punkte.length+" Punkte · gesetzt "+new Date(m.erstellt*1000).toLocaleString("de-DE")),b);return}
   const mk=ev.target.closest(".mk");
   if(mk){const m=markers.find(x=>x.id===mk.dataset.id);if(!m)return;const s=SYM[m.symbol]||SYM.text,p=popAt(px,py),b=el("div","b"),del=el("button","","Löschen"),cl=el("button","","Schließen");
     del.onclick=()=>{closePop();delMarker(m.id)};cl.onclick=closePop;b.append(del,cl);
     p.replaceChildren(el("b","",s[0]+" "+s[1]),el("span","",m.text||""),el("small","","gesetzt "+new Date(m.erstellt*1000).toLocaleString("de-DE")),b);return}
-  const[x,y]=p2w(px,py),p=popAt(px,py),sel=el("select"),inp=el("input"),e=el("div","e"),b=el("div","b"),ok=el("button","","Speichern"),cl=el("button","","Abbrechen");
-  for(const k of mapInfo.symbole||Object.keys(SYM)){const o=el("option","",(SYM[k]||SYM.text)[0]+" "+(SYM[k]||SYM.text)[1]);o.value=k;sel.append(o)}
+  const[x,y]=p2w(mx,my),p=popAt(px,py),sel=el("select"),inp=el("input"),e=el("div","e"),b=el("div","b"),ok=el("button","","Speichern"),cl=el("button","","Abbrechen");
+  for(const k of (mapInfo.symbole||Object.keys(SYM)).filter(k=>k!=="linie"&&k!=="flaeche")){const o=el("option","",(SYM[k]||SYM.text)[0]+" "+(SYM[k]||SYM.text)[1]);o.value=k;sel.append(o)}
   inp.placeholder="Hinweis (optional)";inp.maxLength=120;
   ok.onclick=async()=>{try{const r=await fetch(mapApi("api/marker",{karte:mapInfo.karte}),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({x,y,symbol:sel.value,text:inp.value})});
     const j=await r.json();if(!r.ok){e.textContent=j.fehler||"Fehler";return}closePop();loadMap()}catch(_){e.textContent="Verbindung verloren"}};
@@ -874,6 +1244,7 @@ document.getElementById("mapbox").addEventListener("click",ev=>{
 async function delMarker(id){try{await fetch(mapApi("api/marker",{karte:mapInfo.karte,id}),{method:"DELETE"})}catch(e){}loadMap()}
 loadMap();setInterval(()=>{if(document.body.classList.contains("map")&&!document.getElementById("pop").classList.contains("on"))loadMap()},10000);
 try{if(localStorage.getItem("fmsKarte")==="1")setMode(true)}catch(e){}
+try{if(localStorage.getItem("fmsVollbild")==="1"&&document.body.classList.contains("map"))setFull(true)}catch(e){}
 </script></body></html>
 """#
 }
